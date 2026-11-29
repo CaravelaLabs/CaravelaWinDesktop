@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 import threading
 
+from hermes_cli.commands import registered_command_key
 from hermes_cli.gateway_client import GatewayClientError
 
 logger = logging.getLogger(__name__)
@@ -84,7 +85,7 @@ def _catalog(cli, connection, session):
 
 
 def invalidate(cli):
-    """Drop ``cli``'s copy of the gateway's catalog after a skill rescan (``/reload-skills``, ``/skills
+    """Drop ``cli``'s copy of the gateway's catalog after a skill rescan (``/reload skills``, ``/skills
     install``): the next read asks the gateway again."""
     cli._gateway_plugin_commands = cli._gateway_skills = None
 
@@ -207,7 +208,14 @@ def names(cli):
 
 
 def lookup(cli, name):
-    """Whether ``/name`` is one of the gateway's plugin commands; None off the gateway. A name the
+    """Whether ``/name`` is one of the gateway's plugin commands (:func:`resolve`); None off the gateway."""
+    registered = resolve(cli, name)
+    return None if registered is None else bool(registered)
+
+
+def resolve(cli, name):
+    """The gateway's plugin command typed as ``/name`` (exact spelling, then case-insensitive, then
+    ``_``/``-``: :func:`registered_command_key`), ``""`` when none, None off the gateway. A name the
     cached list lacks re-reads it once. A failed read is not evidence the name is no plugin: it is
     printed and :class:`CatalogUnavailable` raised, so no skill, bundle or expansion stands in."""
     from hermes_cli.gateway_side import connection_for
@@ -216,9 +224,9 @@ def lookup(cli, name):
         return None
     found = _cached(cli, connection)
     if found is not None and name in found:
-        return True
-    try:
-        return name in _read(cli, connection)
+        return name
+    try:  # a folded match is read fresh: a sibling registered since (`my_tool` beside `my-tool`) wins it
+        return registered_command_key(_read(cli, connection), name) or ""
     except GatewayClientError as exc:
         from cli import _cprint
         _cprint(f"  /{name}: the gateway's command list is unavailable ({exc}); nothing was run.")

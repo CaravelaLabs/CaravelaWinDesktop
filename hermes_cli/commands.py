@@ -305,12 +305,8 @@ COMMAND_REGISTRY: list[CommandDef] = [
                             "notify-list", "notify-unsubscribe", "log", "runs",
                             "heartbeat", "assignees", "context", "specify", "gc"),
                busy_policy="dispatch", desktop="advanced"),
-    CommandDef("reload", "Reload .env variables into the running session", "Tools & Skills",
-               cli_only=True, desktop="terminal"),
-    CommandDef("reload-mcp", "Reload MCP servers from config", "Tools & Skills",
-               desktop="advanced"),
-    CommandDef("reload-skills", "Re-scan ~/.hermes/skills/ for newly installed or removed skills",
-               "Tools & Skills", desktop="advanced"),
+    CommandDef("reload", "Reload .env (terminal), MCP servers (mcp) or the skills list (skills)", "Tools & Skills",
+               args_hint="[mcp|skills]", subcommands=("mcp", "skills"), desktop="advanced"),
     CommandDef("browser", "Connect browser tools to your live Chromium-family browser via CDP", "Tools & Skills",
                cli_only=True, args_hint="[connect|disconnect|status]",
                subcommands=("connect", "disconnect", "status")),
@@ -417,12 +413,14 @@ RETIRED_COMMANDS: dict[str, str] = {
     "sessions": "resume",
     "session": "resume",
     "switch": "resume",
+    "reload-mcp": "reload mcp",
+    "reload-skills": "reload skills",
 }
 
 
 def normalize_command_name(name: str) -> str:
     """Lookup key for a typed command name: no slash, lowercase, ``_`` spelled ``-``.
-    Telegram cannot send ``-``, so ``/reload_mcp`` and ``/reload-mcp`` are one command."""
+    Telegram cannot send ``-``, so ``/set_home`` and ``/set-home`` are one command."""
     return name.strip().lstrip("/").lower().replace("_", "-")
 
 
@@ -434,6 +432,21 @@ _COMMAND_LOOKUP: dict[str, CommandDef] = {
 def resolve_command(name: str) -> CommandDef | None:
     """Resolve a command name or alias (leading slash optional, ``_`` = ``-``) to its CommandDef."""
     return _COMMAND_LOOKUP.get(normalize_command_name(name))
+
+
+def registered_command_key(names: Iterable[str], name: str) -> str | None:
+    """The key *names* (quick or plugin command names) registered for typed *name*: the exact spelling,
+    then the case-insensitive one, then the ``_``/``-`` match, where a hyphen-spelled key wins a
+    collision. Exact-first keeps ``report-now`` and ``report_now`` two commands; the TS twin is
+    ``apps/shared/src/slash.ts::registeredSlashKey``."""
+    bare = name.strip().lstrip("/")
+    keys = [key for key in names if isinstance(key, str)]
+    if bare in keys:
+        return bare
+    hyphen = normalize_command_name(bare)
+    folded = [key for key in keys if normalize_command_name(key) == hyphen]
+    return next((key for key in folded if key.lower() == bare.lower()),
+                next((key for key in folded if key.lower() == hyphen), folded[0] if folded else None))
 
 
 def retired_command(name: str | None) -> str | None:
@@ -544,7 +557,7 @@ def should_bypass_active_session(command_name: str | None) -> bool:
     rename notice, never queued as text): every recognized command is dispatched mid-run
     (Guard-2 handler or the "busy" catch-all), never queued — gateway.run's safety net discards
     command text reaching the pending queue, so a queued mid-run /model (or /reasoning, /voice,
-    /insights, /title, /resume, /retry, /undo, /compress, /usage, /reload-mcp, /sethome, /reset)
+    /insights, /title, /resume, /retry, /undo, /compress, /usage, /reload, /sethome, /reset)
     would silently interrupt the agent AND get discarded — a zero-char response. See issue
     #5057 / PRs #6252, #10370, #4665. ACTIVE_SESSION_BYPASS_COMMANDS remains the subset with
     explicit Level-2 handlers; the rest fall through to the catch-all.

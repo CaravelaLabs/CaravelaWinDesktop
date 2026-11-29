@@ -357,8 +357,8 @@ def _(rid, params: dict) -> dict:
     # (Ink prints ``message`` and re-invokes with confirm=true, or flips the config).
     if not bool(params.get("confirm", False)) and _mcp_reload_confirm_required():
         message = (
-            "⚠️  /reload-mcp invalidates the prompt cache (next message re-sends full input tokens). "
-            "Reply `/reload-mcp now` to proceed, or `/reload-mcp always` to proceed and "
+            "⚠️  /reload mcp invalidates the prompt cache (next message re-sends full input tokens). "
+            "Reply `/reload mcp now` to proceed, or `/reload mcp always` to proceed and "
             "silence this prompt permanently.")
         return _ok(rid, {"status": "confirm_required", "message": message})
     if session and _session_uses_compute_host(session):
@@ -371,7 +371,7 @@ def _(rid, params: dict) -> dict:
     _mcp_agent, _mcp_lifecycle, _mcp_discovery = (
         _tools_mod("tools.mcp_tool_agent"), _tools_mod("tools.mcp_tool_lifecycle"), _tools_mod("tools.mcp_tool_discovery"))
     global _mcp_reload_gen, _mcp_reload_loaded_rev
-    # Revision the CALLER wants loaded; empty on legacy clients / manual /reload-mcp
+    # Revision the CALLER wants loaded; empty on legacy clients / manual /reload mcp
     # (generation-only coalescing).
     req_rev = str(params.get("rev") or "")
 
@@ -477,7 +477,8 @@ def _(rid, params: dict) -> dict:
 
 
 def _dispatch_quick(rid, params, session, name, arg):
-    qc = _load_cfg().get("quick_commands", {}).get(name)
+    quick = _load_cfg().get("quick_commands", {}) or {}
+    qc = quick.get(_tools_mod("hermes_cli.commands").registered_command_key(quick, name))  # exact spelling first
     if qc is None:
         return None
     if qc.get("type") == "exec":

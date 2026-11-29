@@ -174,12 +174,15 @@ def _parse(params, dispatch):
 
 def _resolve_alias(name, arg):
     from gateway.run import _load_gateway_config
-    from hermes_cli.commands import resolve_command, retired_command
+    from hermes_cli.commands import registered_command_key, resolve_command, retired_command
     quick = _load_gateway_config().get('quick_commands') or {}
     seen = set()
     # Each hop is checked before it is followed: a retired name ends the chain (no quick alias may
-    # claim it) so the caller answers its notice, even inside a cycle.
-    while resolve_command(name) is None and retired_command(name) is None and name in quick:
+    # claim it) so the caller answers its notice, even inside a cycle. A hop names the registered
+    # spelling, exact first, so `report_now` never runs a sibling `report-now`.
+    while (resolve_command(name) is None and retired_command(name) is None
+           and (key := registered_command_key(quick, name)) is not None):
+        name = key
         if name in seen:
             raise AuthorityRefusal('invalid_params')
         seen.add(name)
@@ -202,12 +205,14 @@ def _runner_command(name):
     slash command, else None (read in the owning profile's scope). The exact registered name wins over
     Telegram's ``_`` -> ``-`` form, as main's CLI looked it up: ``foo_bar`` is its own command."""
     from gateway.run import _load_gateway_config
-    from hermes_cli.plugins import get_plugin_command_handler
-    entry = (_load_gateway_config().get('quick_commands') or {}).get(name)
+    from hermes_cli.commands import registered_command_key
+    from hermes_cli.plugins import registered_plugin_command
+    quick = _load_gateway_config().get('quick_commands') or {}
+    entry = quick.get(registered_command_key(quick, name))
     if isinstance(entry, dict) and entry.get('type') == 'exec':
         return 'exec', str(entry.get('command') or '')
-    return next((('plugin', registered) for registered in dict.fromkeys((name, name.replace('_', '-')))
-                 if get_plugin_command_handler(registered)), None)
+    registered = registered_plugin_command(name)
+    return ('plugin', registered) if registered else None
 
 
 async def _run_runner_command(runner, live, name, arg, kind, shell):
@@ -219,7 +224,7 @@ async def _run_runner_command(runner, live, name, arg, kind, shell):
     if kind == 'exec':
         if not shell:
             return t('gateway.quick_command.no_command', command=name)
-        refused = runner._check_slash_access(live.source, name)
+        refused = runner._check_slash_access(live.source, name.lower())  # the allowlist is stored lowercase
         if refused:
             return refused
         from gateway.session_policy import policy_for_source

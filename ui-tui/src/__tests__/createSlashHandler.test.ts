@@ -577,7 +577,7 @@ describe('createSlashHandler', () => {
 
     const ctx = buildCtx({ gateway: { ...buildGateway(), rpc } })
 
-    createSlashHandler(ctx)('/reload-skills')
+    createSlashHandler(ctx)('/reload skills')
 
     expect(rpc).toHaveBeenCalledWith('skills.reload', {})
     await vi.waitFor(() => {
@@ -686,7 +686,7 @@ describe('createSlashHandler', () => {
   it.each([
     ['/browser status', 'browser.manage', { action: 'status', session_id: null }],
     ['/browser connect', 'browser.manage', { action: 'connect', session_id: null, url: 'http://127.0.0.1:9222' }],
-    ['/reload-mcp', 'reload.mcp', { session_id: null }],
+    ['/reload mcp', 'reload.mcp', { session_id: null }],
     ['/reload', 'reload.env', {}],
     ['/stop', 'process.stop', {}],
     ['/fast status', 'config.get', { key: 'fast', session_id: null }],
@@ -924,8 +924,8 @@ describe('createSlashHandler', () => {
     const rpc = vi.fn(() => Promise.resolve({}))
     const ctx = buildCtx({ gateway: { ...buildGateway(), rpc } })
 
-    expect(createSlashHandler(ctx)('/reload_mcp')).toBe(true)
-    expect(rpc).toHaveBeenCalledWith('reload.mcp', { session_id: null })
+    expect(createSlashHandler(ctx)('/replay_diff')).toBe(true)
+    expect(ctx.transcript.sys).toHaveBeenCalledWith(expect.stringContaining('/replay-diff <a> <b>'))
     expect(gatewayWork(ctx)).toEqual([])
   })
 
@@ -945,6 +945,15 @@ describe('createSlashHandler', () => {
     expect(createSlashHandler(ctx)(`${typed} x`)).toBe(true)
     await vi.waitFor(() => {
       expect(gatewayWork(ctx)).toEqual([['slash.exec', { command: `${typed.slice(1)} x`, session_id: null }]])
+    })
+  })
+
+  it('runs a case-different spelling as the quick command it folds to exactly, not its separator sibling', async () => {
+    const ctx = buildCtx({ local: { catalog: { canon: { '/report-now': '/report-now', '/report_now': '/report_now' } } } })
+
+    expect(createSlashHandler(ctx)('/Report_Now x')).toBe(true)
+    await vi.waitFor(() => {
+      expect(gatewayWork(ctx)).toEqual([['slash.exec', { command: 'report_now x', session_id: null }]])
     })
   })
 

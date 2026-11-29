@@ -1066,7 +1066,8 @@ class GatewayBusySessionMixin:
         await self._send_busy_ack_reply(event, adapter, message)
 
     # Slash name → handler method is ``_handle_<name>_command`` (``-`` → ``_``) except these.
-    _COMMAND_HANDLER_ALIASES = {"bg": "_handle_background_command", "sethome": "_handle_set_home_command"}
+    _COMMAND_HANDLER_ALIASES = {"bg": "_handle_background_command", "sethome": "_handle_set_home_command",
+                                "platforms": "_handle_platform_command"}
     # Ordinary slash handlers shared by idle and busy dispatch.
     _PLAIN_COMMANDS = (
         "status", "context", "restart", "approve", "deny", "pause", "discard", "agents", "bg", "btw",
@@ -1075,10 +1076,10 @@ class GatewayBusySessionMixin:
     )
     # Dispatched only on the idle path (busy dispatch has its own allowlist).
     _IDLE_COMMANDS = (
-        "topic", "whoami", "platform", "stop", "reasoning", "memory", "skills", "fast",
+        "topic", "whoami", "platforms", "stop", "reasoning", "memory", "skills", "fast",
         "approvals", "model", "codex-runtime", "personality", "suggestions", "save", "retry",
-        "sethome", "compress", "usage", "topup", "insights", "reload-mcp", "reload-skills",
-        "bundles", "debug", "title", "resume", "sessions", "branch", "rollback", "diff", "goal",
+        "sethome", "compress", "usage", "topup", "billing", "insights", "reload-mcp", "reload-skills",
+        "bundles", "debug", "title", "resume", "branch", "rollback", "diff", "goal",
         "loop", "refine", "review", "voice", "curator",
     )
 
@@ -1134,6 +1135,10 @@ class GatewayBusySessionMixin:
         enqueue, /model's custom reject text). 2. 3. See #5057, #6252, #10370.
         """
         kind, target = self._busy_slash_route(cmd_def)
+        if kind == "reject" and cmd_def.name == "model":
+            from hermes_cli.codex_runtime_switch import runtime_flag_args
+            if runtime_flag_args(event.get_command_args() or "") is not None:  # /model --runtime: its own reject text
+                target = self._BUSY_REJECT_TEXT["codex-runtime"]
         if kind == "special":
             return await getattr(self, target)(event, quick_key, source)
         if kind == "plain":
@@ -1169,19 +1174,8 @@ class GatewayBusySessionMixin:
     async def _handle_pause_command(self, event: MessageEvent):
         """`/pause [reason]` engages the global emergency stop; `/pause off` lifts it (the estop gate
         lets slash commands through while paused so messaging-only operators are never locked out)."""
-        from agent import estop
-        args = (event.get_command_args() or "").strip()
-        if args.lower() in {"off", "resume", "stop", "disengage"}:
-            if estop.disengage():
-                return t("gateway.pause.resumed")
-            return t("gateway.pause.not_paused")
-        state = estop.get_state()
-        if state is not None and not args:
-            suffix = t("gateway.pause.reason_suffix", reason=state.get("reason")) if state.get("reason") else ""
-            return t("gateway.pause.already_paused", suffix=suffix)
-        estop.engage(reason=args or None)
-        suffix = t("gateway.pause.reason_suffix", reason=args) if args else ""
-        return t("gateway.pause.paused", suffix=suffix)
+        from agent.estop import pause_command
+        return pause_command(event.get_command_args() or "")
 
     async def _busy_start_command(self, event: MessageEvent, quick_key: str, source):
         # Telegram's /start is a platform ping (bot launch/deep-link), not a user command.
@@ -1198,12 +1192,15 @@ class GatewayBusySessionMixin:
         event.accept_interrupt()  # past admission and slash access: the adapter may cancel the turn
         # Hard-kill: a soft interrupt can't reach a truly hung executor thread.
         from gateway.run import _INTERRUPT_REASON_STOP
+        from gateway.stop_processes import chat_process_ids, stop_chat_processes, stopped_reply
+        processes = chat_process_ids(  # before the slot is released: the next turn's stay
+            {quick_key}, (getattr(self._running_agents.get(quick_key), "session_id", None),))
         await _busy_accepted()
         await self._interrupt_and_clear_session(
             quick_key, source, interrupt_reason=_INTERRUPT_REASON_STOP, invalidation_reason="stop_command",
         )
         logger.info("STOP for session %s — agent interrupted, session lock released", quick_key)
-        return EphemeralReply(t("gateway.stop.stopped"))
+        return stopped_reply("gateway.stop.stopped", await stop_chat_processes(processes))
 
     async def _busy_new_command(self, event: MessageEvent, quick_key: str, source):
         # /reset and /new bypass the running-agent guard (else they'd queue as user text and replay

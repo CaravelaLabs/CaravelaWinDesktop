@@ -155,6 +155,7 @@
         "tools.approval:resolve_gateway_approval",
         "tools.approval:resolve_gateway_approval_card",
         "gateway.approval_actor:approval_refusal",
+        "gateway.approval_actor:approval_is_list_only",
         "gateway.approval_actor:refusal_text",
         "gateway.approval_actor:slash_confirm_refusal",
         "gateway.approval_actor:clarify_refusal",
@@ -256,6 +257,12 @@
       "source": "plugins/index.md § Read a Retry-After header the way Hermes does",
       "entries": [
         "agent.retry_utils:parse_retry_after_seconds"
+      ]
+    },
+    {
+      "source": "plugins/index.md § Price a main-endpoint call with the key Hermes uses",
+      "entries": [
+        "agent.aux_accounting:main_endpoint_pricing_key"
       ]
     },
     {

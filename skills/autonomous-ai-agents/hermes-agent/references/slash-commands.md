@@ -27,7 +27,6 @@ it. New commands land often; `/help` in-session is always authoritative.
 /subgoal [text]          Add/manage criteria on the active goal
 /branch (/fork) [name]   Branch the session
 /resume [name]           Resume a named session
-/sessions                Browse and resume previous sessions
 /handoff <platform>      Hand live session off to a messaging platform (CLI)
 /status                  Session, model, token, and context info
 /redraw                  Force full UI repaint (CLI)
@@ -98,6 +97,7 @@ it. New commands land often; `/help` in-session is always authoritative.
 /journey (/learning)     Learned skills + memories timeline (CLI)
 /subscription (/upgrade) Nous plan info (CLI)
 /topup                   Nous balance / billing
+/billing [topup|upgrade] Nous balance; topup adds credits, upgrade changes plan
 /copy [N]                Copy last response to clipboard (CLI)
 /paste                   Attach clipboard image (CLI)
 /image <path>            Attach a local image file (CLI)

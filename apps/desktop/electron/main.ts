@@ -87,7 +87,7 @@ import {
 import { canImportHermesCli, PROBE_TIMEOUT_MS, shouldTrustHermesOverride, verifyHermesCli } from './backend-probes'
 import { recycleOwnedBackend } from './backend-recycle'
 import { isPidAliveWindows, waitForBackendRelease } from './backend-release-gate'
-import { createInstalledRuntimeGate } from './backend-resolution'
+import { createInstalledRuntimeGate, resolvePublishedLauncherInstall } from './backend-resolution'
 import { desktopBackendSpawnEnv } from './backend-spawn-env'
 import {
   isHostKeyChangedBootFailure,
@@ -653,8 +653,7 @@ import {
   resolveStagedUpdaterBinary,
   resolveVenvDir,
   spawnUpdaterProcess,
-  stagedUpdaterSupportsPrewrittenMarker,
-  userLauncherInstallRoot
+  stagedUpdaterSupportsPrewrittenMarker
 } from './updater-process'
 import { AppInstallerStrategy } from './updater/app-installer'
 import { createChannelAppInstallerStrategy } from './updater/app-installer'
@@ -2557,6 +2556,17 @@ function resetBootstrapSnapshot(): void {
 }
 
 function promptFirstRunSetupChoice(backend) {
+  updateBootProgress(
+    {
+      error: null,
+      message: 'Waiting for first-run setup choice',
+      phase: 'bootstrap.choice',
+      progress: 12,
+      running: true
+    },
+    { allowDecrease: true }
+  )
+
   broadcastBootstrapEvent({
     type: 'setup-choice',
     active: true,
@@ -2595,27 +2605,6 @@ function getFirstRunSetupGate() {
   }
 
   return firstRunSetupGate
-}
-
-async function waitForFirstRunSetupChoice(backend) {
-  const gate = getFirstRunSetupGate()
-
-  if (!gate.shouldGate(backend)) {
-    return 'continue-local'
-  }
-
-  updateBootProgress(
-    {
-      error: null,
-      message: 'Waiting for first-run setup choice',
-      phase: 'bootstrap.choice',
-      progress: 12,
-      running: true
-    },
-    { allowDecrease: true }
-  )
-
-  return gate.wait(backend)
 }
 
 function continueFirstRunLocalBootstrap() {
@@ -4811,6 +4800,8 @@ function writeDefaultProjectDir(dir) {
 }
 
 const installedRuntimeGate = createInstalledRuntimeGate(process.env, rememberLog)
+// Boot rungs fall through to the first-run install card, so a timed-out probe is "unknown", not "absent" (#79087).
+const BOOT_RUNG_PROBE = { hermesHome: HERMES_HOME, onProbeTimeout: 'accept', log: rememberLog } as const
 
 async function resolveHermesBackend(backendArgs: string[], progress?: typeof advanceBootProgress): Promise<ResolvedHermesBackend> {
   const payload = await runnableBundledPayload(rememberLog, progress)
@@ -4930,8 +4921,9 @@ async function resolveHermesBackend(backendArgs: string[], progress?: typeof adv
   //    active runtime is usable, launch it directly; only fall through to
   //    bootstrap when the runtime itself is unusable.
   //    HERMES_DESKTOP_IGNORE_EXISTING=1 skips this rung (see backend-resolution).
+  //    Repair bypasses this runtime anyway, so a timeout must not refuse its way to the installer.
   const activeBackend: SourceBackend | null = await installedRuntimeGate.resolve(ACTIVE_HERMES_ROOT, () =>
-    resolveSourceInstallationBackend(ACTIVE_HERMES_ROOT, backendArgs, { hermesHome: HERMES_HOME })
+    resolveSourceInstallationBackend(ACTIVE_HERMES_ROOT, backendArgs, bootstrapRepairRequested ? { hermesHome: HERMES_HOME } : BOOT_RUNG_PROBE)
   )
 
   const activeRuntime: ActiveRuntimeState = activeRuntimeState(activeBackend)
@@ -4949,27 +4941,16 @@ async function resolveHermesBackend(backendArgs: string[], progress?: typeof adv
   if (bootstrapRepairRequested) {
     rememberLog('[bootstrap] repair requested; bypassing the usable active runtime to re-run the installer')
   } else {
-    // 5. A source install outside ACTIVE_HERMES_ROOT (install.sh --dir, a
-    //    setup-hermes.sh clone), found through the launcher it published at a
-    //    fixed user-bin location: a Finder/Dock launch inherits a PATH without
-    //    ~/.local/bin. The reported root is then resolved and probed like any
-    //    installed runtime; HERMES_DESKTOP_IGNORE_EXISTING=1 skips it too.
-    const userInstall: ReturnType<typeof userLauncherInstallRoot> = userLauncherInstallRoot(IS_WINDOWS, HERMES_HOME)
+    // 5. A source install a launcher published at a fixed user-bin location (backend-resolution).
+    const userBackend: SourceBackend | null = await resolvePublishedLauncherInstall(installedRuntimeGate, backendArgs, {
+      activeRoot: ACTIVE_HERMES_ROOT,
+      hermesHome: HERMES_HOME,
+      isWindows: IS_WINDOWS,
+      log: rememberLog
+    })
 
-    if (userInstall) {
-      const userBackend: SourceBackend | null = await installedRuntimeGate.resolve(userInstall.root, () =>
-        resolveSourceInstallationBackend(userInstall.root, backendArgs, { hermesHome: HERMES_HOME })
-      )
-
-      if (userBackend) {
-        rememberLog(`[boot] Using Caravela install at ${userInstall.root} (published launcher ${userInstall.launcher})`)
-
-        return userBackend
-      }
-
-      rememberLog(`[bootstrap] Caravela install at ${userInstall.root} (from ${userInstall.launcher}) is not usable`)
-    } else {
-      rememberLog(`[bootstrap] no usable Caravela install at ${ACTIVE_HERMES_ROOT} and no published user-bin launcher`)
+    if (userBackend) {
+      return userBackend
     }
   }
 
@@ -5057,6 +5038,7 @@ async function ensureRuntime(
   }
 
   if (backend.kind === 'bootstrap-needed') {
+    getFirstRunSetupGate().refuseReinstallAfterReady(backend, bootstrapRepairRequested)
     rememberLog('[bootstrap] no Caravela install found; starting first-launch bootstrap')
 
     if (await handOffWindowsBootstrapRecovery('bootstrap-needed')) {
@@ -11025,6 +11007,7 @@ async function dialPoolBackend(profile, entry, opts: { forceLocal?: boolean; poo
   }, restartStaleLocalGateway)
 
   assertPoolEntryStillOwned(poolKey, entry)
+  getFirstRunSetupGate().markLocalGatewayReady()
 
   return { ...connection, profile, logs: hermesLog.slice(-80), ...getWindowState() }
 }
@@ -11434,7 +11417,7 @@ async function startHermes(requestedProfile?: string, inheritsPrimary = false) {
 
         return resolveRemoteBackend(primaryProfile, { primary: true, forceRegistryPrimary: true })
       },
-      waitForDecision: waitForFirstRunSetupChoice,
+      waitForDecision: backend => getFirstRunSetupGate().wait(backend, bootstrapRepairRequested),
       // Mutual exclusion with an in-app update (#50238). Remote connections
       // return before this waiter; local starts park until the updater exits.
       waitForLocalStart: waitForUpdateToFinish
@@ -11473,6 +11456,7 @@ async function startHermes(requestedProfile?: string, inheritsPrimary = false) {
     backendConnectionState.assertCurrentAttempt(connectionAttempt)
 
     backendStartFailure = null
+    getFirstRunSetupGate().markLocalGatewayReady()
     rememberLog('[backend] Caravela gateway is ready')
     updateBootProgress({ phase: 'backend.ready', message: 'Caravela gateway is ready', progress: 94, running: true, error: null })
     bootstrapRepairAttempt = 0

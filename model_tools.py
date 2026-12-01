@@ -206,7 +206,7 @@ def _tool_defs_cache_key(
         cfg_fp = config_version(get_config_path())
     except (FileNotFoundError, OSError, ImportError):
         cfg_fp = None
-    from tools.environments.sandbox_scope import hosted_scope
+    from terminal_backends.hosted_scope import hosted_scope
     return (
         registry.current_scope_key(), frozenset(enabled_toolsets) if enabled_toolsets is not None else None,
         frozenset(disabled_toolsets) if disabled_toolsets else None, registry._generation, cfg_fp,
@@ -761,7 +761,7 @@ def _pre_dispatch_guards(function_name: str, function_args: dict[str, Any], skip
 def _approval_observability(ids: CallIds):
     """Bind the approval observability context (turn/tool_call/session ids) for the block."""
     try:
-        from tools.approval_context import reset_current_observability_context, set_current_observability_context
+        from approval.context import reset_current_observability_context, set_current_observability_context
         tokens = set_current_observability_context(turn_id=ids.turn_id or "", tool_call_id=ids.tool_call_id or "",
                                                    session_id=ids.session_id or "")
     except Exception:

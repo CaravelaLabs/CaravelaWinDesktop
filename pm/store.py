@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import IO
 
-from pm.filesystem import is_junction, long_root, retry_held
+from pm.filesystem import inherit_parent_acl, is_junction, long_root, retry_held
 
 # Inert desktop metadata that must never decide a package's layout or digest.
 JUNK_NAMES = frozenset({".DS_Store", "Thumbs.db", "desktop.ini", ".localized"})
@@ -465,6 +465,13 @@ class Store:
     def scratch(self):
         self.root.mkdir(parents=True, exist_ok=True)
         path = Path(tempfile.mkdtemp(prefix=".staging-", dir=self.root))
+        # mkdtemp gives the folder a protected owner-only Windows DACL (Python >= 3.12.4) and
+        # publish() renames staged trees out with the DACL they were built under, so an entry
+        # staged by an elevated process is owned by Administrators and denies the same user's
+        # non-elevated processes (#122935). Inheriting the store root's entries while the folder
+        # is still empty fixes everything staged below it. Best effort: a volume without ACLs
+        # has nothing to fix, and a refusal keeps mkdtemp's descriptor.
+        inherit_parent_acl(path, staging=True)
         try:
             yield path
         finally:

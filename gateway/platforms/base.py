@@ -1499,6 +1499,8 @@ class TextDebounceState:
     task: asyncio.Task | None
     first_ts: float
     last_ts: float
+    # Turns neither this buffer nor the pending slot could join, in arrival order (each becomes the buffer when it flushes).
+    queued: list[MessageEvent] = dataclasses.field(default_factory=list)
 
     def cancel_timer(self, *, unless: asyncio.Task | None = None) -> None:
         """Cancel the pending flush timer (if live and not ``unless``)."""
@@ -1692,6 +1694,7 @@ def merge_pending_message_event(pending_messages: dict[str, MessageEvent], sessi
             if event.text:
                 existing.text = BasePlatformAdapter._merge_caption(existing.text, event.text)
             existing.absorb_turn_input(event)
+            existing.absorb_reply_context(event)  # on a conflict the slot keeps the first (#62088)
             if existing_is_photo or incoming_is_photo:
                 existing.message_type = MessageType.PHOTO
             elif existing_type == MessageType.TEXT and event.message_type != MessageType.TEXT:
@@ -1707,6 +1710,7 @@ def merge_pending_message_event(pending_messages: dict[str, MessageEvent], sessi
             if event.text:
                 existing.text = _append_text(existing.text, event.text)
             existing.absorb_turn_input(event)
+            existing.absorb_reply_context(event)
             return
     pending_messages[session_key] = event
 
@@ -3666,21 +3670,14 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         return result
 
     def _can_merge_text_debounce_events(self, existing: MessageEvent, event: MessageEvent) -> bool:
-        """Return True when two text debounce events came from the same sender."""
+        """Same sender, and not replies to different messages (a merged event keeps one reply)."""
+        return existing.same_burst_sender(event) and not existing.reply_context_conflicts(event)
 
-        def _identity(candidate: MessageEvent) -> tuple[str, ...] | None:
-            source = getattr(candidate, "source", None)
-            if source is None:
-                return None
-            platform = _platform_name(getattr(source, "platform", None))
-            sender = getattr(source, "user_id_alt", None) or getattr(source, "user_id", None)
-            if sender:
-                return (platform, str(sender))
-            if getattr(source, "chat_type", None) in {"dm", "private"} and getattr(source, "chat_id", None):
-                return (platform, "dm", str(source.chat_id))
-            return None
-        existing_sender = _identity(existing)
-        return existing_sender is not None and existing_sender == _identity(event)
+    def _pending_takes_text(self, pending: MessageEvent, event: MessageEvent) -> bool:
+        """The slot can absorb debounced text: ``merge_pending_message_event`` joins it into a TEXT
+        or media slot and would REPLACE any other (a queued location)."""
+        return self._can_merge_text_debounce_events(pending, event) and (
+            pending.message_type == MessageType.TEXT or bool(pending.media_urls))
 
     def _text_debounce_delay(self, session_key: str) -> float:
         """Return bounded busy-text debounce delay for ``session_key``."""
@@ -3702,23 +3699,21 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
             state = store.get(session_key)
             if state is not None and not self._can_merge_text_debounce_events(state.event, event):
                 existing_pending = self._pending_messages.get(session_key)
-                if existing_pending is not None and self._can_merge_text_debounce_events(existing_pending, event):
+                if existing_pending is not None and self._pending_takes_text(existing_pending, event):
                     merge_pending_message_event(self._pending_messages, session_key, event, merge_text=True)
+                    return
+                # Neither slot nor buffer can take it without a wrong quote: it waits as its own turn.
+                if state.queued and self._can_merge_text_debounce_events(state.queued[-1], event):
+                    state.queued[-1].absorb_debounced_text(event)
+                else:
+                    state.queued.append(event)
                 return
         now = time.monotonic()
         if state is None:
             state = TextDebounceState(event=event, task=None, first_ts=now, last_ts=now)
             store[session_key] = state
         else:
-            if event.text:
-                state.event.text = _append_text(state.event.text, event.text)
-            state.event.absorb_reply_expected(event)
-            latest_message_id = getattr(event, "message_id", None)
-            latest_anchor = latest_message_id or getattr(event, "reply_to_message_id", None)
-            if latest_message_id is not None:
-                state.event.message_id = str(latest_message_id)
-            if latest_anchor is not None and hasattr(state.event, "reply_to_message_id"):
-                state.event.reply_to_message_id = str(latest_anchor)
+            state.event.absorb_debounced_text(event)
             state.last_ts = now
         state.cancel_timer()
         delay = self._text_debounce_delay(session_key)
@@ -3746,10 +3741,14 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         state.cancel_timer(unless=asyncio.current_task())
         state.task = None
         pending = self._pending_messages.get(session_key)
-        if pending is not None and not self._can_merge_text_debounce_events(pending, state.event):
+        if pending is not None and not self._pending_takes_text(pending, state.event):
             return False
         store.pop(session_key, None)
         merge_pending_message_event(self._pending_messages, session_key, state.event, merge_text=True)
+        if state.queued:  # the next waiting turn becomes the buffer; the drain flushes it after this one
+            now = time.monotonic()
+            store[session_key] = TextDebounceState(
+                event=state.queued[0], task=None, first_ts=now, last_ts=now, queued=state.queued[1:])
         return True
 
     def _discard_text_debounce(self, session_key: str) -> None:

@@ -1,6 +1,9 @@
 """Durable ``/v1/runs`` admission, status, events, and control handlers."""
 
+from __future__ import annotations
+
 import asyncio
+import concurrent.futures
 import contextvars
 import functools
 import hashlib
@@ -90,33 +93,56 @@ async def on_turn_executor(fn, /, *args, **kwargs):
     return await asyncio.get_running_loop().run_in_executor(api_turn_executor(), call)
 
 
+class _ReleaseUnlessRun(concurrent.futures.Executor):
+    """Submits to ``executor`` and calls ``release`` when the item's executor future settles without
+    its callable having run: cancelled while queued, or its thread could not be started (a loop-side
+    cold start delivers that on the future). Keyed on the executor future, never the asyncio wrapper:
+    the wrapper can be cancelled while a worker that already took the item is about to run it."""
+
+    def __init__(self, executor, release, ran) -> None:
+        self._executor, self._release, self._ran = executor, release, ran
+
+    def submit(self, fn, /, *args, **kwargs):
+        future = self._executor.submit(fn, *args, **kwargs)
+        future.add_done_callback(lambda _f: None if self._ran() else self._release())
+        return future
+
+
 def _submit_api_worker(loop, fn):
     """``loop.run_in_executor(api_turn_executor(), fn)`` with the worker-lifetime count held for the submission.
 
     Increment on the submitting (handler) thread so the count is live before the worker can
     exit; decrement in the worker thread's own ``finally`` so handler cancellation cannot drop
-    it early. When submission itself fails (executor shut down, or no thread can be started
-    -> RuntimeError) the worker never runs, so the count is released here instead — a leaked
-    count would make the shutdown close gate skip the SessionDB close for the process lifetime.
+    it early. When the worker never runs, the count is released here instead: submission fails
+    (executor shut down -> RuntimeError), its thread cannot be started, or the item is cancelled
+    before it starts. A leaked count would make the shutdown close gate skip the SessionDB close
+    for the process lifetime. A worker marks its future RUNNING before calling ``_counted``, so
+    the executor future cannot be cancelled once ``ran`` can still turn True.
     """
     global _API_WORKER_LIVE
     with _API_WORKER_LOCK:
         _API_WORKER_LIVE += 1
+    ran = []
+
+    def _release():
+        global _API_WORKER_LIVE
+        with _API_WORKER_LOCK:
+            _API_WORKER_LIVE -= 1
 
     def _counted():
+        ran.append(True)
         try:
             return fn()
         finally:
-            global _API_WORKER_LIVE
-            with _API_WORKER_LOCK:
-                _API_WORKER_LIVE -= 1
+            _release()
 
     try:
-        return loop.run_in_executor(api_turn_executor(), _counted)
+        return loop.run_in_executor(_ReleaseUnlessRun(api_turn_executor(), _release, lambda: bool(ran)), _counted)
     except BaseException:
-        with _API_WORKER_LOCK:
-            _API_WORKER_LIVE -= 1
+        _release()
         raise
+
+
 _ROOM_RETENTION_REQUEST_KEY = (
     RequestKey("hermes.room_run_retention_until", float) if RequestKey is not None
     else "hermes.room_run_retention_until")

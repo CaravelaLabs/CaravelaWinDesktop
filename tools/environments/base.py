@@ -13,6 +13,7 @@ import logging
 import os
 import shlex
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -22,6 +23,7 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from hermes_constants import get_hermes_home
+from tools.environments.teardown_scope import finalizer_must_hand_off, owner_scope, start_finalizer_worker
 from tools.context import consume_yield, is_interrupted, is_thread_interrupted
 from tools.environments.base_output import (
     ProcessHandle, _finalize_wait_result, _new_output_collector, _start_drain_thread,
@@ -340,6 +342,8 @@ class BaseEnvironment(LongLivedProcessMixin, ABC):
         # False: each command sources only the login-time snapshot, so exported vars do not
         # carry over (terminal.persistent_shell / TERMINAL_LOCAL_PERSISTENT). CWD still does.
         self._persist_env = persist_env
+        # Envs are built in the owning profile's scope; teardown runs outside it (see owner_scope).
+        self._owner_hermes_home = get_hermes_home()
 
         self._session_id = uuid.uuid4().hex[:12]
         temp_dir = self.get_temp_dir().rstrip("/") or "/"
@@ -891,10 +895,33 @@ class BaseEnvironment(LongLivedProcessMixin, ABC):
 
     # --- Shared helpers ---
     def __del__(self):
+        # A finalizer runs on whichever thread triggered the collection, and every backend's
+        # cleanup() can block: SSH and the file-sync backends download the remote tree and wait on
+        # the profile-wide sync lock, modal/daytona/vercel make API calls. On an event-loop thread
+        # (gateway, TUI and dashboard servers) that stalls the loop until the liveness watchdog
+        # exits 75; on a thread already inside a teardown it waits on a lock that thread holds and
+        # wedges the cyclic GC for good (#158591). Those threads, and another profile's env, hand
+        # the cleanup to a worker; otherwise it runs inline, as before.
+        if sys.is_finalizing():
+            return  # modules are being torn down: a cleanup started now would fail partway
         try:
-            self.cleanup()
-        except Exception:
+            if finalizer_must_hand_off(self):
+                start_finalizer_worker(self._finalizer_cleanup,
+                                       name=f"hermes-env-finalize-{getattr(self, '_session_id', '')}",
+                                       owner_home=getattr(self, "_owner_hermes_home", None))
+                return
+            self._finalizer_cleanup()
+        # health: allow S110 -- a finalizer stays silent: at shutdown even logging may be gone
+        except Exception:  # health: allow BLE001 -- a finalizer must never raise
             pass
+
+    def _finalizer_cleanup(self) -> None:
+        """``cleanup()`` for a garbage-collected environment, in its owning profile's scope."""
+        try:
+            with owner_scope(self):
+                self.cleanup()
+        except Exception:
+            logger.debug("cleanup of a collected environment failed", exc_info=True)
 
     def _prepare_command(self, command: str) -> tuple[str, str | None]:
         """Rewrite sudo for an askpass helper or a piped password (untouched under NOPASSWD) and

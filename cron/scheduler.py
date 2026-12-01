@@ -49,7 +49,6 @@ from hermes_cli.config import (
 from hermes_cli.config_backend import ConfigBackendUnavailable
 from hermes_cli.fallback_config import get_fallback_chain, scoped_fallback_chain
 from hermes_time import now as _hermes_now, safe_strftime
-from agent.interrupt_compat import request_hard_interrupt
 from agent.delegation_context import (
     enter_non_dispatcher_owned_context, exit_non_dispatcher_owned_context)
 from agent.memory_provider import ctx_bound
@@ -534,33 +533,18 @@ from cron.executions import (
     FIRER_FINISHED_STATES, _TERMINAL_STATES, HANDOFF_ADOPTION_GRACE_SECONDS, create_execution, finish_execution,
     get_execution, mark_execution_handoff_pending, mark_execution_running,
     recover_interrupted_executions, settle_unstarted_execution, terminalize_dead_owner)
-from cron.scheduler_liveness import ExecutionProgressStamper, _inactivity_watchdog_loop
-from cron.scheduler_bookkeeping import _BoundedCronSessionDB, _classify_delivery_outcome
+from cron.scheduler_liveness import (
+    ExecutionProgressStamper, _inactivity_watchdog_loop, raise_inactivity_timeout)
+from cron.scheduler_bookkeeping import (
+    _BoundedCronSessionDB, _classify_delivery_outcome, end_and_release_cron_session)
 from cron.fire_claim_loss import adopt_worker_fire_claim, record_discarded_result
 from cron.cancellation import (CancelRequest, _CancelEventLike, _CombinedCancelEvent, cancel_reason,
                                clear_cancel, finish_lost_execution,
                                run_job_unless_cancelled as _run_job_unless_cancelled)
+from cron.scheduler_turn_verdict import CRON_FAILURE_MARKER, _cron_failure_marker_error, refused_turn_error
 
 # Response marker that suppresses delivery (output is still saved locally for audit).
 SILENT_MARKER = "[SILENT]"
-
-# Agent-declared failure marker for cron runs. Unlike SILENT, it is deliberately strict so a
-# report that merely quotes the token cannot turn a healthy run into a failed one.
-CRON_FAILURE_MARKER = "[CRON_FAILURE]"
-
-
-def _cron_failure_marker_error(text: str) -> Optional[str]:
-    """Return failure evidence when an agent response declares a cron failure.
-
-    Only the exact, standalone first line is control text. The caller keeps the complete response
-    in the saved run output while routing this evidence through normal failure bookkeeping.
-    """
-    lines = (text or "").splitlines()
-    if not lines or lines[0].rstrip() != CRON_FAILURE_MARKER:
-        return None
-    evidence = "\n".join(lines[1:]).strip()
-    return evidence or "Cron agent reported failure."
-
 
 def _is_cron_silence_response(text: str) -> bool:
     """True when a cron final response should suppress delivery: ``[SILENT]`` (or SILENT /
@@ -1877,27 +1861,6 @@ def _open_cron_session_db(job: dict):
     return None
 
 
-def _raise_inactivity_timeout(agent, job_name: str, limit_s: float) -> None:
-    """Log the agent's last activity, hard-interrupt it and raise TimeoutError."""
-    _activity = {}
-    if hasattr(agent, "get_activity_summary"):
-        with contextlib.suppress(Exception):
-            _activity = agent.get_activity_summary()
-    _last_desc = _activity.get("last_activity_desc", "unknown")
-    _secs_ago = _activity.get("seconds_since_activity", 0)
-    logger.error(
-        "Job '%s' idle for %.0fs (inactivity limit %.0fs) "
-        "| last_activity=%s | iteration=%s/%s | tool=%s",
-        job_name, _secs_ago, limit_s,
-        _last_desc, _activity.get("api_call_count", 0), _activity.get("max_iterations", 0),
-        _activity.get("current_tool") or "none")
-    request_hard_interrupt(agent, "Cron job timed out (inactivity)", tool_reason="cron inactivity watchdog")
-    raise TimeoutError(
-        f"Cron job '{job_name}' idle for "
-        f"{int(_secs_ago)}s (limit {int(limit_s)}s) "
-        f"— last activity: {_last_desc}")
-
-
 def _run_agent_with_watchdog(
     agent, prompt: str, job: dict, job_id: str, job_name: str, task_id: str, cancel_event,
     worker_state: Optional[dict] = None,
@@ -1951,6 +1914,8 @@ def _run_agent_with_watchdog(
     if worker_state is not None:
         worker_state["future"] = _cron_future
     _inactivity_timeout = False
+    # The sample the watchdog crossed the limit on: the error reports it, not a re-read at raise time.
+    _trip_sample: dict = {}
     _watch_stop = threading.Event()
 
     def _idle_seconds() -> float:
@@ -1968,7 +1933,8 @@ def _run_agent_with_watchdog(
             return
         if _inactivity_watchdog_loop(
             get_idle_seconds=_idle_seconds, limit_s=_cron_inactivity_limit, poll_s=_POLL_INTERVAL,
-            stop=_watch_stop, future_done=_cron_future.done, meter=_awake_idle):
+            stop=_watch_stop, future_done=_cron_future.done, meter=_awake_idle,
+            trip_sample=_trip_sample):
             _inactivity_timeout = True
 
     _watch_thread = threading.Thread(
@@ -2007,7 +1973,8 @@ def _run_agent_with_watchdog(
         _cron_pool.shutdown(wait=False, cancel_futures=True)
 
     if _inactivity_timeout:
-        _raise_inactivity_timeout(agent, job_name, _cron_inactivity_limit)
+        raise_inactivity_timeout(agent, job_name, _cron_inactivity_limit,
+                                 tripped_idle=_trip_sample.get("idle_s"))
 
     if not isinstance(result, dict):
         raise RuntimeError(
@@ -2030,6 +1997,8 @@ def _final_response_from_result(result: dict, job_id: str, job_name: str, AIAgen
     max_iteration_summary = is_max_iteration_handoff(result)
     if result.get("failed") is True or (result.get("completed") is False and not max_iteration_summary):
         raise RuntimeError(result.get("error") or final_response_text or "agent reported failure")
+    if (err := refused_turn_error(result, result.get("final_response") or "")):
+        raise RuntimeError(err)
     if max_iteration_summary:
         logger.warning(
             "Job '%s' reached the iteration limit but produced a final fallback response; "
@@ -2117,61 +2086,29 @@ def _finalize_cron_session(session_db, agent, job_id: str, job_name: str, cron_s
             _set_cron_session_title(_sessions, _final_cron_session_id, f"cron {job_id}")
     except (Exception, KeyboardInterrupt) as e:
         logger.debug("Job '%s': failed to set cron session title: %s", job_id, e)
-        # Never leave the session untitled.
-        # Try the next free title in the lineage, then a bare id-stamped title. See #50535.
-        for _fallback in (
-            getattr(_sessions, "next_title_in_lineage", lambda b: b)(f"cron {job_id}"),
-            f"cron {job_id} {_final_cron_session_id[-6:]}"):
+        # Never leave the session untitled: next free lineage title, then a bare id-stamped one
+        # (#50535). The lineage lookup shares the bounded proxy's disabled latch, so it runs under
+        # its own guard; in the loop's iterable it escaped and skipped end()/close() (#138160).
+        _fallback_titles = [f"cron {job_id} {_final_cron_session_id[-6:]}"]
+        try:
+            _fallback_titles.insert(0, getattr(_sessions, "next_title_in_lineage", lambda b: b)(f"cron {job_id}"))
+        except (Exception, KeyboardInterrupt) as lineage_error:
+            logger.debug("Job '%s': no lineage fallback title: %s", job_id, lineage_error, exc_info=True)
+        for _fallback in _fallback_titles:
             try:
                 if _set_cron_session_title(_sessions, _final_cron_session_id, _fallback):
                     break
             except (Exception, KeyboardInterrupt):
                 continue
-    # Book cron_complete only when the last row is a real assistant reply ([SILENT] counts). Only a
-    # POSITIVELY recognized bad status downgrades (keep tuple in sync with
-    # lifecycle_statuses); unknown values / probe failures fail OPEN.
-    # Verified completion booking (#93820): the run may only be recorded as cron_complete when the session's
-    # LAST message row is a real assistant reply — a plain answer or the [SILENT] sentinel (both are
-    # assistant-text rows, so both classify as 'complete'). A turn that died after a tool call,
-    # mid-API-wait, or without any assistant text leaves the last row as a tool result / pending call / user
-    # prompt and must not surface as a healthy run. lifecycle_statuses is the existing cost-bounded
-    # classifier for exactly this shape. Only a POSITIVELY recognized pathological status (see
-    # SessionLifecycleStatus — keep the tuple below in sync when it grows) downgrades the booking: an unknown value (newer classifier shape, test doubles) keeps the
-    # historical reason, and so does a failed probe — the booking itself is FAIL-OPEN on probe errors,
-    # because classification is best-effort metadata and must not mislabel a healthy run.
-    _end_reason = "cron_complete"
-    try:
-        _status = _sessions.lifecycle_statuses([_final_cron_session_id]).get(_final_cron_session_id)
-        _lifecycle = _status.value if _status is not None else None
-        if _lifecycle in ("interrupted", "error", "empty"):
-            _end_reason = "cron_incomplete_no_output"
-            logger.warning(
-                "Job '%s': session ended without a final assistant "
-                "message (lifecycle=%s) — booking run as %s",
-                job_id, _lifecycle, _end_reason)
-    except (Exception, KeyboardInterrupt) as e:
-        logger.debug("Job '%s': session lifecycle classification failed: %s", job_id, e)
-    # Stamp the job's workdir on the row BEFORE end_session (title-write ordering, #50536): the
-    # sidebar groups by cwd prefix and nothing else writes a cron row's cwd (#108205).
-    if workdir:
-        try:
-            _sessions.update_cwd(_final_cron_session_id, workdir)
-        except (Exception, KeyboardInterrupt) as e:
-            logger.debug("Job '%s': failed to stamp workdir on session row: %s", job_id, e, exc_info=True)
-    try:
-        _sessions.end(_final_cron_session_id, _end_reason)
-        # The scheduler owns cron-session finalization. AIAgent.close() also finalizes owned session rows by
-        # default; once the run's handle is closed, that second end would reach the just-closed
-        # store (#94736). The reason is durably booked, so disarm only the agent's
-        # redundant row-finalization; its resource teardown still runs in _teardown_cron_agent.
+    # One owner ends the row and releases the handle. Behind a timed-out write that is the deferred
+    # finish, never the agent's own close(): its agent_close end raced the outstanding write.
+    def _finish(sessions, store):
+        end_and_release_cron_session(sessions, store, agent, job_id, _final_cron_session_id, workdir)
+    if _session_db.defer_until_settled(lambda: _finish(getattr(session_db, "sessions", None), session_db)):
         if agent is not None:
             agent._end_session_on_close = False
-    except (Exception, KeyboardInterrupt) as e:
-        logger.debug("Job '%s': failed to end session: %s", job_id, e)
-    try:
-        _session_db.close()
-    except (Exception, KeyboardInterrupt) as e:
-        logger.debug("Job '%s': failed to close SQLite session store: %s", job_id, e)
+        return
+    _finish(_sessions, _session_db)
 
 
 def _normalize_newlines(text: str) -> str:

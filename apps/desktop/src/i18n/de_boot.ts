@@ -13,6 +13,14 @@ export const deBoot = {
       startingDesktopConnection: 'Desktop-Verbindung wird gestartet',
       startingHermesDesktop: 'Caravela Desktop wird gestartet…'
     },
+    // Die Boot-Texte der Webapp: ein Browser-Tab nennt nicht die Desktop-App (lib/boot-copy).
+    webapp: {
+      ready: 'Caravela ist bereit',
+      steps: {
+        startingConnection: 'Verbindung wird gestartet',
+        startingHermes: 'Caravela wird gestartet…'
+      }
+    },
     errors: {
       backgroundExited: 'Der Hermes-Hintergrundprozess wurde beendet.',
       backgroundExitedDuringStartup: 'Der Hermes-Hintergrundprozess wurde während des Starts beendet.',

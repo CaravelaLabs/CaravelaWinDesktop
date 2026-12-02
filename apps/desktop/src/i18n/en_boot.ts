@@ -13,6 +13,14 @@ export const enBoot = {
       startingDesktopConnection: 'Starting desktop connection',
       startingHermesDesktop: 'Starting Caravela Desktop…'
     },
+    // The Webapp's boot copy: a browser tab does not name the Desktop app (lib/boot-copy).
+    webapp: {
+      ready: 'Caravela is ready',
+      steps: {
+        startingConnection: 'Starting connection',
+        startingHermes: 'Starting Caravela…'
+      }
+    },
     errors: {
       backgroundExited:
         'The service that runs your chats closed unexpectedly. Restart it to keep going — your chats and settings are safe.',

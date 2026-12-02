@@ -13,6 +13,14 @@ export const frBoot = {
       startingDesktopConnection: 'Démarrage de la connexion desktop',
       startingHermesDesktop: 'Démarrage de Caravela Desktop…'
     },
+    // Les textes de démarrage de la Webapp : un onglet de navigateur ne nomme pas l’app de bureau (lib/boot-copy).
+    webapp: {
+      ready: 'Caravela est prêt',
+      steps: {
+        startingConnection: 'Démarrage de la connexion',
+        startingHermes: 'Démarrage de Caravela…'
+      }
+    },
     errors: {
       backgroundExited: "Le processus en arrière-plan de Caravela s'est arrêté.",
       backgroundExitedDuringStartup: "Le processus en arrière-plan de Caravela s'est arrêté pendant le démarrage.",

@@ -13,6 +13,14 @@ export const ruBoot = {
       startingDesktopConnection: 'Запуск подключения приложения',
       startingHermesDesktop: 'Запуск Caravela Desktop…'
     },
+    // Тексты запуска Webapp: вкладка браузера не называет десктопное приложение (lib/boot-copy).
+    webapp: {
+      ready: 'Caravela готов',
+      steps: {
+        startingConnection: 'Запуск подключения',
+        startingHermes: 'Запускаем Caravela…'
+      }
+    },
     errors: {
       backgroundExited: 'Фоновый процесс Caravela завершён.',
       backgroundExitedDuringStartup: 'Фоновый процесс Caravela завершился при запуске.',

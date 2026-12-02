@@ -14,6 +14,14 @@ export const arBoot = {
       startingDesktopConnection: 'جار بدء اتصال سطح المكتب',
       startingHermesDesktop: 'جار تشغيل Caravela Desktop...'
     },
+    // نصوص تشغيل Webapp: تبويب المتصفح لا يسمّي تطبيق سطح المكتب (lib/boot-copy).
+    webapp: {
+      ready: 'Caravela جاهز',
+      steps: {
+        startingConnection: 'جار بدء الاتصال',
+        startingHermes: 'جار بدء Caravela...'
+      }
+    },
     errors: {
       backgroundExited: 'خرجت عملية Caravela الخلفية.',
       backgroundExitedDuringStartup: 'خرجت عملية Caravela الخلفية أثناء بدء التشغيل.',

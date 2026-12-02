@@ -13,6 +13,14 @@ export const jaBoot = {
       startingDesktopConnection: 'デスクトップ接続を開始中',
       startingHermesDesktop: 'Caravela Desktop を起動中…'
     },
+    // Webapp の起動時テキスト：ブラウザータブはデスクトップアプリを名乗らない（lib/boot-copy）。
+    webapp: {
+      ready: 'Caravela の準備ができました',
+      steps: {
+        startingConnection: '接続を開始中',
+        startingHermes: 'Caravela を起動中…'
+      }
+    },
     errors: {
       backgroundExited: 'Caravela バックグラウンドプロセスが終了しました。',
       backgroundExitedDuringStartup: '起動中に Caravela バックグラウンドプロセスが終了しました。',

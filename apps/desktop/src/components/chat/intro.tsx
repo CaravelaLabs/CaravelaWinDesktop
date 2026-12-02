@@ -1,11 +1,10 @@
 import { useState } from 'react'
 
 import { useI18n } from '@/i18n'
-import { useTheme } from '@/themes'
 import { capitalize, normalize } from '@/lib/text'
 
 import introCopyJsonl from './intro-copy.jsonl?raw'
-import { Wordmark } from './wordmark'
+import { Wing } from './wing'
 
 type IntroCopy = {
   headline: string
@@ -160,11 +159,6 @@ function resolveCopy(personality?: string, seed?: number): IntroCopy {
 export function Intro({ personality, seed }: IntroProps) {
   const [mountSeed] = useState(() => Math.floor(Math.random() * 100000))
   const { t } = useI18n()
-  const { theme } = useTheme()
-  const wordmarkUrl = theme.branding?.wordmarkUrl
-  const productName = theme.branding?.productName ?? 'Caravela'
-  const wordmark = productName.toUpperCase()
-  const wordmarkSrc = wordmarkUrl ? `${import.meta.env.BASE_URL}${wordmarkUrl.replace(/^\//, '')}` : null
   const rotationSeed = mountSeed + (seed ?? 0)
   const copy = resolveCopy(personality, rotationSeed)
   const key = normalizeKey(personality)
@@ -180,13 +174,7 @@ export function Intro({ personality, seed }: IntroProps) {
       data-slot="aui_intro"
     >
       <div className="w-full min-w-0">
-        {wordmarkSrc ? (
-          <div aria-label={wordmark} className="mx-auto mb-1 flex w-[calc(100%-1rem)] items-center justify-center">
-            <img alt={wordmark} className="h-16 w-auto max-w-full object-contain" src={wordmarkSrc} />
-          </div>
-        ) : (
-          <Wordmark className="mb-1" text={wordmark} />
-        )}
+        <Wing className="mb-3" />
 
         <p className="m-0 text-center leading-normal tracking-tight">{body}</p>
       </div>

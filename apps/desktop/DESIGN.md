@@ -776,7 +776,6 @@ blocks'; an override under a media query (a width class, a coarse pointer) is no
 | `--portal-raw-brand-10` | `color-mix(in srgb, var(--portal-raw-accent) 10%, transparent)` | ″ |  |
 | `--portal-raw-brand-12` | `color-mix(in srgb, var(--portal-raw-accent) 12%, transparent)` | ″ |  |
 | `--portal-raw-brand-25` | `color-mix(in srgb, var(--portal-raw-accent) 25%, transparent)` | ″ |  |
-| `--portal-raw-brand-30` | `color-mix(in srgb, var(--portal-raw-accent) 30%, transparent)` | ″ | The blue under a sidebar agent card (16292:15630). |
 | `--portal-raw-brand-60` | `color-mix(in srgb, var(--portal-raw-accent) 60%, transparent)` | ″ |  |
 | `--portal-raw-danger-8` | `color-mix(in srgb, var(--portal-raw-danger) 8%, transparent)` | ″ | Danger tints (1038:7836): the tint 8, its hover and pressed steps 14 and 20, the stroke 50. |
 | `--portal-raw-danger-14` | `color-mix(in srgb, var(--portal-raw-danger) 14%, transparent)` | ″ |  |
@@ -816,8 +815,8 @@ blocks'; an override under a media query (a width class, a coarse pointer) is no
 | `--portal-page-sidebar-background` | `var(--portal-sidebar-background)` | ″ |  |
 | `--portal-surface-collection` | `color-mix( in srgb, var(--portal-raw-pure-white) 2%, color-mix(in srgb, var(--portal-raw-black) 65%, color-mix(in srgb, var(--portal-raw-blue) 10%, transparent)) )` | `color-mix(in srgb, var(--portal-raw-pure-white) 85%, transparent)` | A collection's cards and table on a page body (Library 1163:18113, 1163:18155): white .02 / black .50 / blue .10 over the stage. |
 | `--portal-surface-elevated` | `var(--portal-raw-elevated-dark)` | `var(--portal-raw-elevated-light)` | Menus, popovers, dialogs, drawers, toasts: the solid floating fill (#0D0D1E on dark, #FFFFFF on light). Solid, never see-through (LB-08). |
-| `--portal-surface-card` | `color-mix( in srgb, var(--portal-raw-pure-white) 2%, color-mix(in srgb, var(--portal-raw-black) 60%, var(--portal-raw-brand-10)) )` | `color-mix(in srgb, var(--portal-raw-pure-white) 82%, transparent)` | Cards of grouped rows (1036:7576, 18563:9589): white .02 / black .60 / brand .10 over artwork. |
-| `--portal-settings-card` | `color-mix( in srgb, var(--portal-raw-pure-white) 2%, color-mix(in srgb, var(--portal-raw-black) 65%, var(--portal-raw-brand-10)) )` | `color-mix(in srgb, var(--portal-raw-pure-white) 85%, transparent)` | Global Settings' cards lift off the page with no stroke (18563:9589): white .02 / black .60 / blue .10 stacked (~65% opaque dark navy-black); their dividers light/5. Section heads at .8 ink. |
+| `--portal-surface-card` | `color-mix( in srgb, var(--portal-raw-pure-white) 2%, color-mix(in srgb, var(--portal-raw-black) 60%, color-mix(in srgb, var(--portal-raw-blue) 10%, transparent)) )` | `color-mix(in srgb, var(--portal-raw-pure-white) 82%, transparent)` | Cards of grouped rows (1036:7576, 18563:9589): white .02 / black .60 / blue .10 over artwork. |
+| `--portal-settings-card` | `color-mix( in srgb, var(--portal-raw-pure-white) 2%, color-mix(in srgb, var(--portal-raw-black) 65%, color-mix(in srgb, var(--portal-raw-blue) 10%, transparent)) )` | `color-mix(in srgb, var(--portal-raw-pure-white) 85%, transparent)` | Global Settings' cards lift off the page with no stroke (18563:9589): white .02 / black .60 / blue .10 stacked (~65% opaque dark navy-black); their dividers light/5. Section heads at .8 ink. |
 | `--portal-settings-divider` | `var(--portal-raw-ink-10)` | ″ |  |
 | `--portal-welcome-card` | `color-mix( in srgb, var(--portal-raw-pure-white) 2%, color-mix(in srgb, var(--portal-raw-black) 60%, color-mix(in srgb, var(--portal-raw-blue) 20%, transparent)) )` | `color-mix(in srgb, var(--portal-raw-pure-white) 85%, transparent)` | The first-time splash's cards (Onboarding 18695:17163 "Information", the artwork cards): white .02 / black .60 / blue .20 over the stage. |
 | `--portal-surface-brand-card` | `var(--portal-raw-brand-10)` | ″ | Caravela' answer to a message held until sign up (18695:18641): the accent at 10%. |
@@ -895,6 +894,20 @@ blocks'; an override under a media query (a width class, a coarse pointer) is no
 | `--portal-orb-mask-green` | `var(--portal-raw-green)` | `var(--portal-raw-badge-green)` |  |
 | `--portal-orb-mask-cyan` | `var(--portal-raw-cyan)` | `var(--portal-raw-cyan-ink-light)` |  |
 | `--portal-orb-ring` | `var(--portal-stroke-hairline)` | ″ |  |
+| `--portal-tab-ink` | `color-mix(in srgb, var(--ui-base) 72%, transparent)` | ″ | Page tabs (Foundations 03.1, HADESK-236): 72% rest, 90% hover/selected, 60% count, 20%/90% underline. |
+| `--portal-tab-ink-active` | `color-mix(in srgb, var(--ui-base) 90%, transparent)` | ″ |  |
+| `--portal-tab-count-ink` | `color-mix(in srgb, var(--ui-base) 60%, transparent)` | ″ |  |
+| `--portal-tab-underline-hover` | `color-mix(in srgb, var(--ui-base) 20%, transparent)` | ″ |  |
+| `--portal-tab-underline-active` | `color-mix(in srgb, var(--ui-base) 90%, transparent)` | ″ |  |
+| `--portal-nav-brand-ink` | `color-mix(in srgb, var(--ui-base) 98%, transparent)` | ″ | Global nav sidebar (HADESK-265 / Figma 2660:22050). |
+| `--portal-nav-ink` | `color-mix(in srgb, var(--ui-base) 72%, transparent)` | ″ |  |
+| `--portal-nav-ink-active` | `color-mix(in srgb, var(--ui-base) 90%, transparent)` | ″ |  |
+| `--portal-nav-count-ink` | `color-mix(in srgb, var(--ui-base) 60%, transparent)` | ″ |  |
+| `--portal-nav-fill-hover` | `var(--portal-raw-ink-5)` | ″ |  |
+| `--portal-nav-fill-selected` | `var(--portal-raw-ink-10)` | ″ |  |
+| `--portal-nav-handle-hover` | `color-mix(in srgb, var(--portal-surface-brand) 60%, transparent)` | ″ |  |
+| `--portal-nav-collapse-outline` | `color-mix(in srgb, var(--portal-surface-brand) 35%, transparent)` | ″ |  |
+| `--portal-nav-collapse-tint` | `color-mix(in srgb, var(--portal-surface-brand) 6%, transparent)` | ″ |  |
 
 #### Type (`type.css`)
 
@@ -905,6 +918,7 @@ blocks'; an override under a media query (a width class, a coarse pointer) is no
 | `--portal-font-mono` | `var(--dt-font-mono)` | ″ | Paths, ids, code and an agent's own words (the SOUL preview, 877:4245): the theme's mono, the bundled JetBrains Mono standing in for Aeonik Fono. |
 | `--portal-type-display-xl-size` | `2.5rem` | ″ | Page H1, agent name (1036:7378). |
 | `--portal-type-display-lg-size` | `1.875rem` | ″ | Panel title, sub-page H2, dialog and drawer title (1036:7476, 1038:7797). |
+| `--portal-type-display-sm-size` | `1.25rem` | ″ | Global nav brand mark (HADESK-265 / Figma 2659:20401: Oswald Light 20/24, -1%). |
 | `--portal-type-section-size` | `0.875rem` | ″ | Section heading, stat value (1036:7481). |
 | `--portal-type-body-size` | `0.875rem` | ″ | Row label, button, tab, input value (label 500, body 400); a dialog's body, its field labels and its lists (design review 2026-11-17: 14px body in the redesign). |
 | `--portal-type-ui-size` | `0.875rem` | ″ | Nav row, sidebar row, menu item, description. Figma draws 13px (1036:7410); the designer asked for 14 after seeing it in the app (2026-11-13). |
@@ -925,6 +939,7 @@ blocks'; an override under a media query (a width class, a coarse pointer) is no
 | `--portal-weight-medium` | `500` | ″ |  |
 | `--portal-weight-semibold` | `600` | ″ |  |
 | `--portal-tracking-title` | `-3px` | ″ | Tracking per role: page titles take -3px, other display titles tighten a hair, small UI opens up, captions and chips open most. |
+| `--portal-tracking-overview` | `-0.03em` | ″ |  |
 | `--portal-tracking-display` | `-0.01em` | ″ |  |
 | `--portal-tracking-ui` | `0.01em` | ″ |  |
 | `--portal-tracking-chip` | `0.04em` | ″ |  |
@@ -990,7 +1005,6 @@ blocks'; an override under a media query (a width class, a coarse pointer) is no
 | `--portal-page-header-gap` | `1.5rem` | ″ |  |
 | `--portal-page-rhythm` | `2rem` | ″ |  |
 | `--portal-page-tab-height` | `2rem` | ″ | `(hover: none), (pointer: coarse)` on `html[data-hermes-desktop-host='browser'][data-shell='portal']`: `var(--portal-touch-target)`. |
-| `--portal-page-tab-inset` | `0.75rem` | ″ |  |
 | `--portal-panel-title-top` | `1.875rem` | ″ | A page's list panel (Agents, Routines) shares the chat sidebar's and the Settings column's header (Top 16292:15498, 16292:16360): its title 30px in and 30px down on a 36px line, its first control 122px under the panel's top, where New chat and the Settings rows start. |
 | `--portal-panel-title-inset` | `1.875rem` | ″ |  |
 | `--portal-panel-title-line` | `2.25rem` | ″ |  |
@@ -1055,6 +1069,7 @@ blocks'; an override under a media query (a width class, a coarse pointer) is no
 | Token | Dark | Light | Note |
 |---|---|---|---|
 | `--portal-motion-fast` | `120ms` | ″ |  |
+| `--portal-motion-tab` | `150ms` | ″ |  |
 | `--portal-motion-base` | `180ms` | ″ |  |
 | `--portal-motion-slow` | `240ms` | ″ |  |
 | `--portal-motion-pulse` | `1.8s` | ″ |  |
@@ -1123,7 +1138,7 @@ blocks'; an override under a media query (a width class, a coarse pointer) is no
 | `--portal-sidebar-head-bottom` | `1.875rem` | ″ |  |
 | `--portal-sidebar-head-start` | `1.875rem` | ″ |  |
 | `--portal-sidebar-head-end` | `1.75rem` | ″ |  |
-| `--portal-sidebar-wordmark-size` | `1.875rem` | ″ |  |
+| `--portal-sidebar-wordmark-size` | `2rem` | ″ | Chats column title (Figma 2659:20401: Oswald Light 32/36, -1px). |
 | `--portal-sidebar-wordmark-line` | `2.25rem` | ″ |  |
 | `--portal-sidebar-wordmark-tracking` | `-1px` | ″ |  |
 | `--portal-sidebar-wordmark-gap` | `0.625rem` | ″ |  |
@@ -1183,9 +1198,9 @@ blocks'; an override under a media query (a width class, a coarse pointer) is no
 | `--portal-sidebar-agent-avatar` | `2rem` | ″ |  |
 | `--portal-sidebar-agent-avatar-radius` | `var(--portal-radius-round)` | ″ |  |
 | `--portal-sidebar-agent-shadow` | `0 1px 4px var(--portal-raw-shadow-20)` | `0 0 transparent` |  |
-| `--portal-sidebar-agent-fill` | `color-mix( in srgb, var(--portal-raw-pure-white) 10%, color-mix(in srgb, var(--portal-raw-black) 60%, var(--portal-raw-brand-30)) )` | `color-mix( in srgb, var(--portal-raw-blue) 10%, color-mix(in srgb, var(--portal-raw-pure-white) 80%, transparent) )` |  |
+| `--portal-sidebar-agent-fill` | `color-mix( in srgb, var(--portal-raw-pure-white) 10%, color-mix(in srgb, var(--portal-raw-black) 60%, color-mix(in srgb, var(--portal-raw-blue) 30%, transparent)) )` | `color-mix( in srgb, var(--portal-raw-blue) 10%, color-mix(in srgb, var(--portal-raw-pure-white) 80%, transparent) )` |  |
 | `--portal-sidebar-agent-fill-open` | `color-mix( in srgb, var(--portal-raw-pure-white) 10%, color-mix(in srgb, var(--portal-raw-black) 40%, var(--portal-raw-blue)) )` | `var(--portal-sidebar-agent-fill)` |  |
-| `--portal-sidebar-agent-rule` | `transparent` | `var(--portal-raw-brand-10)` |  |
+| `--portal-sidebar-agent-rule` | `transparent` | `color-mix(in srgb, var(--portal-raw-blue) 10%, transparent)` |  |
 | `--portal-sidebar-agent-rule-open` | `transparent` | `var(--portal-raw-blue)` |  |
 | `--portal-sidebar-agent-hover` | `var(--portal-raw-ink-4)` | ″ |  |
 | `--portal-sidebar-agent-texture-opacity` | `0.05` | `0.9` |  |

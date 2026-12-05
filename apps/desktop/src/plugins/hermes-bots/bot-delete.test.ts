@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * Deleting a bot deletes its Caravela profile, then everything plugin-local
  * that would otherwise leave stale appearance/unread data behind.

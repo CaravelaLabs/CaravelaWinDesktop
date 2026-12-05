@@ -1375,8 +1375,8 @@ export function ChatBar({
           stacked && !redesigned && 'pl-3',
           inputWidthClass,
           // Inside the native Wayland HUD drag region: a drag region swallows
-          // the page's mouse input whole, so the input must opt back out or it
-          // becomes unclickable. Buttons use the global no-drag rule.
+          // the page's mouse input whole, so the input must opt back out (the
+          // styles.css carve-out covers the bar's other controls).
           hudNativeDrag && '[-webkit-app-region:no-drag]'
         )}
         contentEditable={!inputDisabled}
@@ -1683,21 +1683,14 @@ export function ChatBar({
                   )}
                 </div>
               </div>
-              {/* The card is done: the voice glow and the Engineer/Simple sub-row are its
-                  SIBLINGS, so the glow is never clipped by the card's overflow and the
-                  card itself stays a single 52–54px bar. Both are decided in the portal
-                  body, keeping this component's branch count flat. */}
+              {/* The card is done: the voice glow is its SIBLING, so it is never clipped
+                  by the card's overflow and the card itself stays a single 52–54px bar.
+                  It is decided in the portal body, keeping this component's branch count flat. */}
               <PortalComposerBelowCard
-                busy={busy}
                 conversation={conversation}
                 conversationActive={voiceConversationActive}
-                cwd={cwd}
-                disabled={controlsDisabled(disabled, backendTransition)}
                 guidedChat={guidedChat}
-                onChangeCwd={onChangeCwd}
                 portal={surfaceMode.portal}
-                profile={profile}
-                sessionId={sessionId}
               />
             </div>
           </ComposerPrimitive.Root>

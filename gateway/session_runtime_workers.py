@@ -1,6 +1,6 @@
 """Physical worker liveness and cooperative Stop across every served authority."""
 import asyncio
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 import logging
 
 from gateway.session_authorities import all_authorities
@@ -264,6 +264,18 @@ def owner_threads(authority):
 
 
 def stop_authority_work(authority):
+    authority._stopping = True
+    for live in list(getattr(authority, 'sessions', {}).values()):
+        lock = getattr(getattr(live, 'event_stream', None), 'lock', None)
+        with lock if lock is not None else nullcontext():
+            timer = getattr(live, 'pending_retry_timer', None)
+            if timer is not None:
+                timer.cancel()
+                live.pending_retry_timer = None
+            live.pending_retry_scheduled = False
+            live.pending_retry_dirty = False
+            live.pending_retry_pending = False
+            live.pending_retry_local_info = False
     from gateway.run_runtime import stop_authority_turns
     stop_authority_turns(authority, in_process=True)
     for _, holder in [*physical_workers(authority), *side_agents(authority)]:
@@ -278,9 +290,11 @@ async def join_authority_work(authority, timeout):
     try:
         while True:
             stop_authority_work(authority)
+            retry_tasks = [task for task in list(getattr(authority, '_pending_retry_tasks', ()))
+                           if not task.done()]
             if (not list(physical_workers(authority)) and not list(executing_sessions(authority))
                     and not mutation_tasks(authority) and not side_agents(authority)
-                    and not owner_threads(authority)):
+                    and not owner_threads(authority) and not retry_tasks):
                 return
             if asyncio.get_running_loop().time() >= deadline:
                 raise TimeoutError('Profile workers did not stop; ownership retained')

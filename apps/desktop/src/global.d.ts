@@ -53,16 +53,16 @@ declare global {
         },
         options?: { signal?: AbortSignal }
       ) => Promise<GatewayWsUrlResult>
-      // One-use plugin socket URL for a local gateway (its native grant rides
-      // a header main attaches to that dial); null for every other backend;
-      // { refused: 'permission' } when main refused the grant mint for a
-      // permission reason. Any other failure rejects.
+      // One-use plugin socket target: a local-gateway URL string (Electron attaches its native
+      // grant as a header), a `{ url, protocols }` ticketed subprotocol dial (browser Webapp),
+      // null to stay on HTTP polling, or `{ refused: 'permission' }` on an explicit permission
+      // refusal. Any other failure rejects.
       getPluginWsUrl?: (payload: {
         connectionId?: null | string
         path: string
         pluginId: string
         profile?: null | string
-      }) => Promise<null | string | { refused: 'permission' }>
+      }) => Promise<null | string | { protocols: string[]; url: string } | { refused: 'permission' }>
       // One-use voice stream socket URL whose ticket opens that stream alone,
       // for a host whose gateway ticket opens only `/api/ws` (the browser-hosted
       // Desktop). Absent where the gateway URL's own credential opens the stream.
@@ -261,9 +261,13 @@ declare global {
         // Fan out `hermes update` to every eligible registered connection;
         // cloud entries are skipped (platform-managed), each row independent.
         // excludeIds skips connections the caller updates through another
-        // path (the everything-update flow's active backend + local client).
+        // path (the everything-update flow's active backend + local client);
+        // onlyTargets limits the fan-out to the rows a confirm dialog listed, each bound to
+        // the endpoint it named (connectionTargetKey); a row since pointed elsewhere is refused
+        // with reason 'target-changed'.
         updateAll?: (options?: {
           excludeIds?: string[]
+          onlyTargets?: { id: string; target: string }[]
         }) => Promise<{ ok: boolean; results: DesktopConnectionUpdateResult[] }>
         // Registry lifecycle push: fired when a connection is removed or
         // materially edited so the renderer can dispose (and re-dial) the
@@ -424,7 +428,10 @@ declare global {
       /** Resolves to `HermesReadFileErrorResult` when the watched file was
        *  already gone at call time (a restored tab probing a deleted path) —
        *  structured data instead of a rejection, matching the read handlers. */
-      watchPreviewFile: (url: string) => Promise<HermesPreviewWatch | HermesReadFileErrorResult>
+      watchPreviewFile: (
+        url: string,
+        options?: HermesPreviewWatchOptions
+      ) => Promise<HermesPreviewWatch | HermesReadFileErrorResult>
       /** Watch a directory for entry churn (disk-plugin door); same watcher
        *  registry + onPreviewFileChanged channel as watchPreviewFile. Optional:
        *  older Electron shells predate it and fall back to the readdir poll. */
@@ -743,7 +750,9 @@ declare global {
        *  Electron re-checks containment and refuses unified-package halves. */
       removeDesktopPlugin?: (payload: { name: string }) => Promise<{ ok: boolean; path?: string; error?: string }>
       onWindowStateChanged?: (callback: (payload: HermesWindowState) => void) => () => void
-      onFocusSession?: (callback: (sessionId: string) => void) => () => void
+      onFocusSession?: (
+        callback: (sessionId: string, owner?: { connectionId?: null | string; profile?: null | string }) => void
+      ) => () => void
       onNotificationAction?: (callback: (payload: { actionId: string; sessionId?: string }) => void) => () => void
       /** Plugin (and other session-less) notification body/action activation. */
       onNotificationActivate?: (
@@ -1831,6 +1840,12 @@ export interface HermesReadFileErrorResult {
   error: string
   message: string
   path?: string
+}
+
+export interface HermesPreviewWatchOptions {
+  connectionId?: string
+  profile?: string
+  sessionId?: string
 }
 
 export interface HermesPreviewWatch {

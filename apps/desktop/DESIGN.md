@@ -1088,6 +1088,7 @@ blocks'; an override under a media query (a width class, a coarse pointer) is no
 | `--portal-band-trail-inset` | `0.8125rem` | ″ | The band's trailing Agent settings (settings-2 16292:15303) steps 13px in from the trailing cluster's end, which stands 12px off the window or beside the native caption buttons: 25px from the window's end, 10px inside a frame that ends 15px from it. |
 | `--portal-row-chrome` | `1.875rem` | ″ | Row heights: 30 chrome buttons (906:19469), 40 panel list rows (1038:7408). `(hover: none), (pointer: coarse)` on `html[data-hermes-desktop-host='browser'][data-shell='portal']`: `var(--portal-touch-target)`. |
 | `--portal-row-panel` | `2.5rem` | ″ | `(hover: none), (pointer: coarse)` on `html[data-hermes-desktop-host='browser'][data-shell='portal']`: `var(--portal-touch-target)`. |
+| `--portal-row-trim` | `0px` | ″ | What Compact spacing takes off each side of a list row whose height is its padding or its own fixed floor (menus, page panel rows, side panel rows, Agents rows): nothing at the default, so such a row subtracts it twice from its comfortable size and keeps that size exactly. |
 | `--portal-icon-size` | `1rem` | ″ | Shared icon glyph box and chat stage/composer/transcript spacing tokens. |
 | `--portal-composer-dock-floor` | `1.875rem` | ″ |  |
 | `--portal-composer-dock-fade` | `1rem` | ″ |  |
@@ -1303,6 +1304,8 @@ blocks'; an override under a media query (a width class, a coarse pointer) is no
 | `--portal-sidebar-branch-row` | `2rem` | ″ |  |
 | `--portal-sidebar-branch-gap` | `0.25rem` | ″ |  |
 | `--portal-sidebar-branch-pad` | `0.625rem` | ″ |  |
+| `--portal-sidebar-branch-arrow-slot` | `1rem` | ″ | The corner arrow before a nested chat's title (3159:10935): a 10x11 glyph in a 16px slot, tertiary ink quieted to Figma's .42 so the marker reads without competing with the title. |
+| `--portal-sidebar-branch-arrow-ink` | `color-mix(in srgb, var(--ui-text-tertiary) 42%, transparent)` | ″ |  |
 | `--portal-sidebar-dot-ink` | `var(--ui-text-quaternary)` | ″ | A draft row's ring and the project draft chat's dot; a read session row draws no dot. |
 | `--portal-sidebar-label` | `var(--ui-text-quaternary)` | ″ | Captions, tags, subtitles and ages take the ladder's floor where Figma's .3-.4 fail AA. |
 | `--portal-sidebar-meta` | `var(--ui-text-quaternary)` | ″ |  |

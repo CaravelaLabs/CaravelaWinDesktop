@@ -648,6 +648,32 @@ button.portal-section-title:hover {
   display: none;
 }
 
+/* A nested branch's 16px marker slot: the corner arrow is decorative and never shrinks, so a long
+   title ellipsizes before the timestamp while the marker stays whole. */
+.portal-branch-arrow,
+.portal-branch-more-spacer {
+  flex-shrink: 0;
+  width: var(--portal-sidebar-branch-arrow-slot);
+}
+
+.portal-branch-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--portal-sidebar-branch-arrow-slot);
+  color: var(--portal-sidebar-branch-arrow-ink);
+}
+
+.portal-branch-arrow > svg {
+  flex-shrink: 0;
+}
+
+/* "N more branches" carries no arrow, but its text starts where the branch titles do: the same
+   16px inline-start slot, logical so RTL lines up too. */
+.portal-branch-more-spacer {
+  height: var(--portal-sidebar-branch-arrow-slot);
+}
+
 .portal-agent-sessions .portal-branch-list .portal-session-meta {
   margin-inline-start: var(--portal-space-tight);
 }
@@ -747,6 +773,26 @@ button.portal-section-title:hover {
 .portal-session-row {
   isolation: isolate;
   border-radius: var(--portal-sidebar-chat-radius);
+}
+
+/* HADESK-587: a new chat that has not sent its first prompt is a real, selectable
+   row, but its name is a placeholder rather than a conversation title. It wears
+   the same resting ink as every other chat (the quaternary step, still a readable
+   >=4.5:1 AA ink in both modes) in italics, then brightens like a chat row on
+   hover, press and selection. Scoped under the agent-session list so the agent
+   card's own chat ink cannot repaint it brighter. */
+.portal-agent-sessions .portal-session-row[data-provisional='true'] {
+  color: var(--portal-sidebar-chat-ink);
+  font-style: italic;
+}
+
+.portal-agent-sessions .portal-session-row[data-provisional='true'] .portal-session-title {
+  color: inherit;
+}
+
+.portal-agent-sessions .portal-session-row[data-provisional='true']:is(:hover, :active, :focus-visible),
+.portal-agent-sessions .portal-session-row[data-provisional='true'][aria-current='page'] {
+  color: var(--portal-sidebar-row-selected-ink);
 }
 
 /* HADESK-436: hover and selection crossfade on their own layers, so neither the label nor the row's
@@ -1296,7 +1342,12 @@ button.portal-section-title:hover {
 
 /* The open machine's header stays at the top of the list while its agents scroll under it, until
    its card ends, and takes only the card's top corners. Painted with the sidebar's flattened
-   opaque surface + noise (no background-attachment: fixed) so the scroller stays compositor-driven. */
+   opaque surface + noise (no background-attachment: fixed) so the scroller stays compositor-driven.
+   HADESK-591: that opaque surface is an image layer, never the background-color. The heading eases
+   background-color for its hover, so a fold or unfold that swapped it between this flattened surface
+   and the folded row's translucent state faded through the opaque fill: a dark (unfold: bright) flash
+   on every toggle. The colour underneath carries the same state as a folded heading's (rest, hover,
+   press) and the opaque layers cover it, so opening and closing never move background-color. */
 .portal-sidebar [data-slot='gateway-group'][data-open='true'] > [data-slot='gateway-heading'] {
   --portal-machine-head-state: transparent;
 
@@ -1307,7 +1358,8 @@ button.portal-section-title:hover {
   background:
     linear-gradient(var(--portal-machine-head-state), var(--portal-machine-head-state)),
     linear-gradient(var(--portal-sidebar-machine-fill), var(--portal-sidebar-machine-fill)), var(--artwork-panel-noise),
-    var(--portal-sidebar-background);
+    linear-gradient(var(--portal-sidebar-background), var(--portal-sidebar-background));
+  background-color: var(--portal-machine-head-state);
 }
 
 .portal-sidebar

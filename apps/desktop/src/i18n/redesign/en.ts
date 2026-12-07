@@ -738,7 +738,11 @@ export const enRedesign: RedesignOverlay = {
     newSessionIn: label => `New chat in ${label}`
   },
   composer: {
-    portalPlaceholders: ['Ask Caravela anything', 'Give Caravela a task', 'Make a routine with Caravela'],
+    portalPlaceholders: [
+      agent => `Ask ${agent} anything`,
+      agent => `Give ${agent} a task`,
+      agent => `Make a routine with ${agent}`
+    ],
     voiceEngineChained: 'Speech-to-text + agent voice',
     voiceEngineLive: 'GPT-Live (full-duplex, delegates to the agent)',
     commandDescs: {

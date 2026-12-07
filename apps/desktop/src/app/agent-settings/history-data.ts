@@ -13,6 +13,9 @@ import type { PaginatedSessions, SessionInfo } from '@/types/hermes'
 import type { AgentRouteOwner, AgentSettingsOwner } from './data'
 
 export const HISTORY_PAGE_SIZE = 25
+/** The clean-up dry run reads the server's largest page: its candidates must all be read, and the
+ *  server already narrows each page to the criteria. */
+export const HISTORY_CLEANUP_PAGE_SIZE = 500
 export type HistorySource = 'all' | 'chat' | 'schedule' | 'telegram' | 'discord'
 export interface HistoryFilters {
   source: Array<Exclude<HistorySource, 'all'>>
@@ -190,16 +193,30 @@ export async function getAgentGroupChats(owner: AgentSettingsOwner): Promise<Age
   return agentGroupChats(owner, $groupChats.get(), await routeGroupChats(owner))
 }
 
+/** What the server narrows a History page to (#165272), so a search or a clean-up dry run reads its
+ *  matches instead of every page. A server that predates them answers unfiltered pages, which every
+ *  caller still filters itself; only an applied search is echoed back (`PaginatedSessions.search`). */
+export interface HistoryPageScope {
+  search?: string
+  /** Epoch seconds: only rows last active before it. */
+  activeBefore?: number
+  maxMessages?: number
+  /** Drop pinned chats, and chats whose delete would remove a pinned earlier segment. */
+  excludePinned?: boolean
+  limit?: number
+}
+
 export async function getHistoryPage(
   owner: AgentSettingsOwner,
   filters: HistoryFilters,
-  offset = 0
+  offset = 0,
+  scope: HistoryPageScope = {}
 ): Promise<PaginatedSessions> {
   requireOwner(owner)
 
   const query = new URLSearchParams({
     profile: owner.profile,
-    limit: String(HISTORY_PAGE_SIZE),
+    limit: String(scope.limit ?? HISTORY_PAGE_SIZE),
     offset: String(offset),
     archived: filters.archived,
     order: 'recent',
@@ -208,6 +225,22 @@ export async function getHistoryPage(
 
   if (filters.source.length) {
     query.set('sources', filters.source.flatMap(source => SOURCE_IDS[source]).join(','))
+  }
+
+  if (scope.search?.trim()) {
+    query.set('search', scope.search.trim())
+  }
+
+  if (scope.activeBefore !== undefined) {
+    query.set('active_before', String(scope.activeBefore))
+  }
+
+  if (scope.maxMessages !== undefined) {
+    query.set('max_messages', String(scope.maxMessages))
+  }
+
+  if (scope.excludePinned) {
+    query.set('exclude_pinned', 'true')
   }
 
   const page = await hermesApi<PaginatedSessions>({
@@ -303,10 +336,15 @@ export function historyRunning(row: SessionInfo, running: Set<string>): boolean 
   )
 }
 
+/** A clean-up candidate. Never a pinned chat: pinned is the keep flag, so no criteria select it. The row
+ *  carries only its own pin; the clean-up delete itself (`keep_pinned`) refuses, in the server's delete
+ *  transaction, when any record it would remove is pinned (an earlier segment, a delegate child, a pin
+ *  set after the preview). */
 export function cleanupMatches(row: SessionInfo, criteria: CleanupCriteria, now: number): boolean {
   const lastActive = row.last_active || row.started_at
 
   return (
+    !row.pinned &&
     matchesHistory(row, {
       source: criteria.source === 'all' ? [] : [criteria.source],
       archived: criteria.includeArchived ? 'include' : 'exclude',
@@ -331,6 +369,16 @@ export async function previewHistoryCleanup(
 ): Promise<CleanupPreview> {
   const pages: PaginatedSessions[] = []
   let offset: number | undefined = 0
+  const now = Date.now() / 1000
+
+  // The server also drops a chat whose delete would take any pinned record with it (an earlier
+  // segment, a sibling continuation, a delegate child): the listed row carries only its own pin.
+  const scope: HistoryPageScope = {
+    limit: HISTORY_CLEANUP_PAGE_SIZE,
+    excludePinned: true,
+    ...(criteria.days ? { activeBefore: now - criteria.days * 86_400 } : {}),
+    ...(criteria.messages === 'any' ? {} : { maxMessages: criteria.messages === 'empty' ? 0 : 4 })
+  }
 
   // The legacy prune endpoint excludes ALL open rows, not just running work. Use the
   // ordinary complete inventory and canonical per-session deletes instead of that bulk writer.
@@ -346,7 +394,8 @@ export async function previewHistoryCleanup(
         archived: criteria.includeArchived ? 'include' : 'exclude',
         group: 'none'
       },
-      offset
+      offset,
+      scope
     )
 
     pages.push(page)
@@ -359,7 +408,6 @@ export async function previewHistoryCleanup(
     throw new Error('History owner changed')
   }
 
-  const now = Date.now() / 1000
   const rows = historyRows(pages).filter(row => cleanupMatches(row, criteria, now))
 
   return {
@@ -444,7 +492,10 @@ export async function deleteHistorySelection(
     try {
       // Read AFTER the mutation snapshot, so any edit after this validation
       // conflicts with the captured revision instead of widening consent.
-      const response = await mutateHistorySession(owner, selected.id, 'DELETE', {}, current, upgradeMessage, row => {
+      // A clean-up never removes a pinned record: the server refuses that inside the delete itself.
+      const payload = cleanup ? { keep_pinned: true } : {}
+
+      const response = await mutateHistorySession(owner, selected.id, 'DELETE', payload, current, upgradeMessage, row => {
         if (cleanup && !cleanupMatches(row, cleanup.criteria, cleanup.now)) {
           throw new HistoryRowChanged('Session no longer matches cleanup')
         }
@@ -479,7 +530,7 @@ export async function deleteHistorySelection(
         }
       }
 
-      if (error instanceof HistoryRowChanged) {
+      if (error instanceof HistoryRowChanged || /session_pinned/.test(message)) {
         result.changed.push(selected.id)
       } else if (becameRunning || /session_busy|unknown_execution|cannot delete an active session/.test(message)) {
         result.running.push(selected.id)

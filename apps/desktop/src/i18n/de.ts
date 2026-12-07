@@ -36,6 +36,12 @@ import { portalComposerCopy } from './portal-composer-copy'
 import { simplifiedAgentsCopy } from './simplified-agents'
 
 export const deOverrides = {
+  catalog: {
+    searchCategories: 'Kategorien suchen',
+    noCategoryMatches: (query: string) => `Keine Kategorien entsprechen „${query}“.`,
+    clearSearch: 'Suche löschen',
+    showAllCategories: (count: number) => `Alle ${count} anzeigen`
+  },
   githubPrLink: {
     stateMerged: 'Gemergt',
     stateOpen: 'Offen',
@@ -3838,6 +3844,7 @@ export const deOverrides = {
       copyId: 'ID kopieren',
       export: 'Exportieren',
       branchFrom: 'Branch',
+      branchTag: branch => `Branch ${branch}`,
       rename: 'Umbenennen…',
       archive: 'Archivieren',
       unarchive: 'Archivierung aufheben',
@@ -3846,6 +3853,8 @@ export const deOverrides = {
       hideTabBar: 'Tab-Leiste ausblenden',
       openInNewTab: 'In neuem Tab öffnen',
       openInSplit: 'Im Split öffnen',
+      alreadyOpen: 'Bereits geöffnet',
+      openInNewTabAlreadyOpen: 'In neuem Tab öffnen, nicht verfügbar, bereits geöffnet',
       copyIdFailed: 'Session-ID konnte nicht kopiert werden',
       sessionActions: 'Session-Aktionen',
       sessionRunning: 'Session läuft',
@@ -5240,7 +5249,7 @@ export const deOverrides = {
         },
         free_tier_rate_limited: {
           title: 'Kostenloses Kontingent aufgebraucht',
-          body: 'Es wird bald wieder aufgefüllt. Melden Sie sich mit einem Nous-Konto an, um ein größeres Kontingent zu erhalten – es ist kostenlos.'
+          body: 'Melden Sie sich bei Nous Portal an oder registrieren Sie sich, um weiterzumachen, oder verbinden Sie einen anderen Anbieter.'
         },
         free_tier_at_capacity: {
           title: 'Kostenloser Zugang ist ausgelastet',
@@ -5304,6 +5313,7 @@ export const deOverrides = {
       errorRetryScheduledCancel: 'Abbrechen',
       errorStartNewSession: 'Neue Session starten',
       errorSwitchProvider: 'Anbieter wechseln',
+      errorConnectProvider: 'Anderen Anbieter verwenden',
       errorChooseModel: 'Modell wählen',
       errorCompressConversation: 'Gespräch komprimieren',
       errorCompressFailed: 'Das Gespräch konnte nicht komprimiert werden',
@@ -5311,7 +5321,7 @@ export const deOverrides = {
       errorOpenHermesFolderFailed: 'Der Hermes-Ordner konnte nicht geöffnet werden',
       errorUpdateApiKey: 'API-Key aktualisieren',
       errorSignInAgain: provider => `Erneut bei ${provider} anmelden`,
-      errorSignInFreeTier: 'Mit einem Nous-Konto anmelden',
+      errorSignInFreeTier: 'Bei Nous Portal anmelden oder registrieren',
       errorOauthExpired: provider =>
         `Ihre Anmeldung bei ${provider} ist abgelaufen oder wurde widerrufen. Melden Sie sich erneut an, um weiterzuchatten.`,
       errorOpenLogs: 'Logs öffnen',

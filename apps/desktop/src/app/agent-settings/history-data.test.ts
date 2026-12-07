@@ -200,6 +200,59 @@ it('previews exact cleanup candidates without writes, then skips newly running, 
   ).toBe(true)
 })
 
+it('asks the server to refuse a clean-up delete that would remove a pinned record, and reports it as changed', async () => {
+  const old = { started_at: now - 30 * 86_400, last_active: now - 8 * 86_400, source: 'desktop', message_count: 0 }
+  const rows = [makeSessionInfo({ ...old, id: 'tip' }), makeSessionInfo({ ...old, id: 'plain' })]
+  const detail = new Map(rows.map(row => [row.id, row]))
+  const deletes: Array<[string, string | null]> = []
+  vi.mocked(hermesApi).mockImplementation(async request => {
+    const url = new URL(request.path, 'https://fixture')
+
+    if (url.pathname === '/api/profiles/sessions') {
+      return { sessions: rows, offset: 0, limit: 500, total: rows.length } as never
+    }
+
+    const id = url.pathname.split('/')[3]
+
+    if (request.method === 'DELETE') {
+      deletes.push([id, url.searchParams.get('keep_pinned')])
+
+      // The listed tip is unpinned; its earlier segment was pinned after the preview.
+      if (id === 'tip' && url.searchParams.get('keep_pinned') === 'true') {
+        throw new Error('409: session_pinned')
+      }
+
+      return { ok: true } as never
+    }
+
+    if (url.pathname.endsWith('/mutation-snapshot')) {
+      return { exists: true, session_id: id, runtime_revision: 1, runtime_generation: 0 } as never
+    }
+
+    return detail.get(id) as never
+  })
+
+  const preview = await previewHistoryCleanup(
+    owner,
+    { days: 7, messages: 'empty', source: 'all', includeArchived: false },
+    () => true
+  )
+
+  expect(await deleteHistorySelection(owner, preview.candidates, () => true, 'Upgrade required', preview)).toEqual({
+    deleted: ['plain'],
+    running: [],
+    changed: ['tip'],
+    errors: []
+  })
+  // An explicit delete of a selection is the user's own consent: it carries no clean-up guard.
+  await deleteHistorySelection(owner, [rows[1]], () => true, 'Upgrade required')
+  expect(deletes).toEqual([
+    ['tip', 'true'],
+    ['plain', 'true'],
+    ['plain', null]
+  ])
+})
+
 it('stops every write when the owner changes during post-snapshot revalidation', async () => {
   let current = true
   const reading = Promise.withResolvers<void>()
@@ -266,6 +319,28 @@ it.each([7, 30, 90] as const)('keeps the %s-day age, empty-message and source bo
   expect(cleanupMatches({ ...older, source: 'desktop' }, criteria, now)).toBe(false)
   expect(cleanupMatches(older, { ...criteria, includeArchived: false }, now)).toBe(false)
   expect(cleanupMatches({ ...older, last_active: 0, started_at: 0 }, criteria, now)).toBe(false)
+})
+
+it('never offers a pinned chat to clean-up, and asks the server for the criteria in its largest pages', async () => {
+  const old = { started_at: now - 90 * 86_400, last_active: now - 60 * 86_400, source: 'desktop', message_count: 0 }
+  const inventory = [makeSessionInfo({ ...old, id: 'stale' }), makeSessionInfo({ ...old, id: 'kept', pinned: true })]
+  vi.mocked(hermesApi).mockResolvedValue({ sessions: inventory, offset: 0, limit: 500, total: 2 } as never)
+
+  const criteria = { days: 30, messages: 'empty', source: 'all', includeArchived: true } as const
+  const preview = await previewHistoryCleanup(owner, criteria, () => true)
+
+  expect(preview.candidates.map(row => row.id)).toEqual(['stale'])
+  expect(cleanupMatches(inventory[1], { ...criteria, days: 0, messages: 'any' }, now)).toBe(false)
+  const query = new URL(vi.mocked(hermesApi).mock.calls[0][0].path, 'https://fixture').searchParams
+  expect(
+    Object.fromEntries(['limit', 'max_messages', 'active_before', 'archived', 'exclude_pinned'].map(key => [key, query.get(key)]))
+  ).toEqual({
+    limit: '500',
+    max_messages: '0',
+    active_before: String(now - 30 * 86_400),
+    archived: 'include',
+    exclude_pinned: 'true'
+  })
 })
 
 it('reads recent activity relative and older activity as a date, with the exact time kept for hover', () => {

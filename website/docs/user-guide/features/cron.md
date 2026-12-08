@@ -512,7 +512,8 @@ a worker deadlocked on a lock stops stamping and is released once the bound
 passes. Unknown attempts are audit records and are never automatically rerun.
 
 Inspect recent attempts with `hermes cron runs [job-id] --limit 20` (alias:
-`history`). Terminal history is bounded; active attempts are never pruned. The
+`history`); each row shows the run's status and what happened to its message
+(`delivery=delivered`, `NOT delivered`, `nothing sent`, …). Terminal history is bounded; active attempts are never pruned. The
 ledger is included in quick backups.
 
 Scheduled attempts also record their exact scheduled instant, separately from
@@ -738,6 +739,34 @@ error. A delivery failure does not count toward the job's `failure_streak`
 (the agent did its job); the next fully successful run returns the status to
 `ok`.
 
+A failed delivery stays visible after later runs:
+
+- **An incident, and a notice when there is somewhere else to send it.** Each
+  failed send opens (or refreshes) one `delivery_failed` incident per job and
+  target, listed by `hermes cron incidents`. One `ran, but delivering its
+  result failed: <reason>` notice goes to the job's `failure_deliver` when set.
+  Otherwise it goes to the home channel of the platform that refused, but only
+  when that home is a different destination: the target that refused is never
+  sent to again. With neither, nothing is sent and the failure stays in
+  `hermes cron runs` and `hermes cron incidents`. The notice follows the same
+  throttle as failure pings: a target that refuses every run sends one notice,
+  then a reminder only after `cron.failure_repeat_alert_hours`. Acking the
+  incident silences it. The next clean send resolves it. A notice that itself
+  fails never triggers another notice. A refusal seen before any notice
+  destination existed is notified on the next refusal after one is configured.
+  A send cut off by a gateway exit may have arrived, so its notice says the
+  result `may not have been delivered` instead.
+- **`last_delivery_error` survives silent runs.** A `[SILENT]` or `no_change`
+  tick sends nothing, so it keeps the previous send's error. Only a later send
+  clears it.
+- **`hermes cron runs` prints each run's delivery outcome**: `delivered`,
+  `NOT delivered`, `delivery pending`, `not delivered: no target`,
+  `nothing sent` (a silent run) or `notice withheld`.
+- **Continuity says when the user never saw the last output.** With
+  `continuity=true`, if the previous run's message was refused, had no target,
+  or was never confirmed, the injected "previous output" block says so. The
+  next run then doesn't treat it as already reported.
+
 ### Inbox delivery (`inbox`)
 
 `inbox` files each run's own session (the transcript the scheduler already writes for that
@@ -776,7 +805,7 @@ a reply from the CLI or TUI keeps the run read-only.
 - `bot-chat:<profile>` targets another agent **on the same machine**. Names are validated against `hermes profile list` when the job is created; agents on other gateways or machines can never be targeted, so same-named agents across machines are unambiguous.
 - Each delivery costs the target bot one full agent turn — mind the schedule frequency.
 - Composes with other targets (`bot-chat,telegram`) but is never included in `all`.
-- If the canonical chat is open in a mailbox-capable Desktop/TUI backend, delivery is **durably queued immediately**, whether the bot is idle or busy. Only that live owner runs the incoming turn; cron does not start a competing CLI writer. An agent that has no Bot Chat yet gets one created on first delivery. If the target agent's gateway is not running, the run is recorded `delivery_failed` with the reason (the output stays in `hermes cron runs`; it is not redelivered automatically) and cron never starts its own Bot Chat turn.
+- If the canonical chat is open in a mailbox-capable Desktop/TUI backend, delivery is **durably queued immediately**, whether the bot is idle or busy. Only that live owner runs the incoming turn; cron does not start a competing CLI writer. An agent that has no Bot Chat yet gets one created on first delivery. If the target agent's gateway is not running, or refuses the delivery for its own state (draining for a restart or update, compression busy, a full queue), nothing was handed over: the output is parked under its receipt ID in `cron/bot_chat_pending/` and a later tick hands it to the gateway once (parked outputs go oldest first). The run shows `delivery_queued` meanwhile. Cron never starts its own Bot Chat turn. A refusal about the delivery itself (for example a permission error) is recorded `delivery_failed` with the reason and is not retried.
 - **Queued is not completed.** Cron records receipt IDs and `queued`/`claimed` statuses in `last_delivery_queued`, with delivery outcome `queued` (neither delivered nor failed). A successful job shows `delivery_queued`; genuine errors on other targets still take precedence as delivery failures. The bot may complete later. The durable receipt in the target agent's `runtime/bot_live_delivery/<receipt-id>.json` is authoritative for the turn itself. For an agent job the send rides the gateway delivery queue, and once the gateway has handed it to the bot the run settles to `ok` (accepted, not answered) while `last_delivery_queued` keeps the receipt; a refused hand-off settles to `delivery_failed`. Script-only (`no_agent`) Bot Chat deliveries stay `delivery_queued`: cron never rewrites that history when the bot's turn later completes.
 - Rechecking the same execution inspects its existing receipt, even if the owner has disappeared. It never falls back to another writer after acceptance. `failed`, `cancelled`, or `ambiguous` receipts are not automatically replayed; inspect the chat and receipt before intentionally starting new work. Each new cron execution has a distinct delivery ID.
 
@@ -1070,7 +1099,7 @@ Or set the `HERMES_CRON_MEDIA_SEND_TIMEOUT` environment variable. The resolution
 
 ## Bot Chat delivery completion
 
-A `bot-chat` delivery is admitted to the target agent's running gateway and executed there as a full agent turn. The job's run status records the admission receipt (`delivery_outcome=queued`) until the target's durable receipt settles; a retry of the same run reuses the same receipt and never re-admits. If the target agent's gateway is not running, the run is recorded `delivery_failed` and no local fallback turn is run.
+A `bot-chat` delivery is admitted to the target agent's running gateway and executed there as a full agent turn. The job's run status records the admission receipt (`delivery_outcome=queued`) until the target's durable receipt settles; a retry of the same run reuses the same receipt and never re-admits. If the target agent's gateway is not running or briefly refuses the delivery, it is parked and admitted by a later tick under the same receipt; no local fallback turn is run.
 
 ## Standalone send timeout
 

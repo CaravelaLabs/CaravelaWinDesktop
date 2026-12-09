@@ -57,6 +57,7 @@ from hermes_cli.config_read_errors import (
     _CONFIG_PARSE_FAILURES, _FIX_PERMS, _FIX_YAML, EmptyConfigRead, FailedConfigRead, _backups_dir_display,
     _mark_empty_read_saved, _refuse_empty_read_overwrite, _refuse_failed_read, _refuse_overwrite,
     _warn_config_parse_failure, _yaml_error_details, _yaml_error_location, section_mapping)
+from hermes_cli.profile_env import invalidate_env_file_cache, load_env_file
 
 logger = logging.getLogger(__name__)
 
@@ -1617,19 +1618,20 @@ def cfg_get(cfg: Optional[dict[str, Any]], *keys: str, default: Any = None) -> A
 
 
 def _raw_config_cache_hit(path_key: str, cache_key: tuple[Any, ...]) -> Optional[dict[str, Any]]:
-    """Pure lookup: the cached raw config for ``path_key`` if its signature equals ``cache_key``,
-    else ``None``. Shared by the lock-free fast path and the locked re-check of
-    ``_read_raw_config_impl`` so the predicate cannot drift between them."""
+    """Cached raw config for ``path_key`` when its signature equals ``cache_key``, else ``None``."""
     cached = _RAW_CONFIG_CACHE.get(path_key)
-    if cached is not None and cached[:len(cache_key)] == cache_key:
-        return cached[len(cache_key)]
-    return None
+    return cached[len(cache_key)] if cached is not None and cached[:len(cache_key)] == cache_key else None
 
 
 def _raw_config_cache_store(path_key: str, cache_key: tuple[Any, ...], data: dict[str, Any]) -> None:
-    """Publish ``data`` (caller-owned copy) as the raw config for ``path_key`` at ``cache_key``.
-    One whole-tuple replace, so the lock-free readers see either the old or the new entry."""
+    """Publish ``data`` (caller-owned copy) as the raw config for ``path_key`` at ``cache_key``."""
     _RAW_CONFIG_CACHE[path_key] = (*cache_key, data)
+
+
+def _raw_config_cache_last(path_key: str) -> Optional[dict[str, Any]]:
+    """Last successfully parsed raw config for ``path_key`` regardless of signature, or ``None``."""
+    cached = _RAW_CONFIG_CACHE.get(path_key)
+    return cached[-1] if cached is not None else None
 
 
 def _worker_config_snapshot() -> Optional[dict[str, Any]]:
@@ -1645,16 +1647,13 @@ def _worker_config_snapshot() -> Optional[dict[str, Any]]:
     return worker_config_snapshot()
 
 
-def _read_raw_config_impl(*, want_deepcopy: bool) -> dict[str, Any]:
+def _read_raw_config_impl(*, want_deepcopy: bool, warn: bool = True) -> dict[str, Any]:
     snapshot = _worker_config_snapshot()
     if snapshot is not None:
         return snapshot
 
-    # Lock-free fast path for cache hits — same shape as `_load_config_impl`. `_RAW_CONFIG_CACHE`
-    # publishes each entry as ONE `(*sig, data)` tuple replaced wholesale, so a reader sees either
-    # the complete old entry or the complete new one; `_CONFIG_LOCK` only serializes the re-parse
-    # and the writers (`save_config()` holds it across an atomic YAML write, which used to stall
-    # every cached read for the duration). A lost race just falls through to the locked re-check.
+    # Lock-free fast path for cache hits — `_RAW_CONFIG_CACHE` replaces each `(*sig, data)` tuple
+    # wholesale; `_CONFIG_LOCK` only serializes re-parses and writers (`save_config()`).
     try:
         config_path = get_config_path()
         cache_key = config_cache_version(config_path)
@@ -1681,11 +1680,12 @@ def _read_raw_config_impl(*, want_deepcopy: bool) -> dict[str, Any]:
         try:
             data = read_config_doc(config_path) or {}
         except Exception as e:
-            _warn_config_parse_failure(config_path, e)
-            return FailedConfigRead(error=e)
+            if warn:
+                _warn_config_parse_failure(config_path, e)
+            return FailedConfigRead(error=e, cache_key=cache_key)
 
         if not isinstance(data, dict):
-            return FailedConfigRead(error=TypeError(f"top-level YAML must be a mapping, got {type(data).__name__}"))
+            return FailedConfigRead(error=TypeError(f"top-level YAML must be a mapping, got {type(data).__name__}"), cache_key=cache_key)
         _CONFIG_PARSE_FAILURES.pop(path_key, None)  # the file reads now (a transient error left the record)
         # The cache stores its own deepcopy. The readonly path returns THAT object (identity
         # invariant: later cache hits return the same dict); the mutable path returns the parse.
@@ -2244,13 +2244,11 @@ def save_config(
         config = _strip_managed_keys_for_save(config)
 
         ensure_hermes_home()
-        # Explicit paths come from the fail-closed raw read before normalisation so _strip_default_values
-        # keeps user-set defaults even when a cached read swallows transient stat/open errors (#113301).
+        # Explicit paths come from the fail-closed raw read so _strip_default_values keeps user-set defaults (#113301).
         from hermes_cli.config_backend import keeping_read_base
         _raw_for_paths = keeping_read_base(lambda: require_readable_config_before_write(config_path))
         from hermes_cli.config_worker_save import rebase_for_save  # frozen-worker writes + merge_existing
         config = rebase_for_save(config, _raw_for_paths, merge_existing)
-
         normalized = current_normalized = _canonicalize_config(config)
         canonical_raw = _canonicalize_config(_raw_for_paths) if _raw_for_paths else {}
         if _raw_for_paths:
@@ -2263,6 +2261,8 @@ def save_config(
 
         _refuse_empty_read_overwrite(config_path, source_config, canonical_raw, normalized)
         note_first_stamp(config_path.parent, _raw_for_paths, normalized)
+        from hermes_cli.config_backups import backup_before_shrink
+        backup_before_shrink(config_path, canonical_raw, normalized)
         normalized = EmptyConfigRead.carry(source_config, normalized)
         atomic_config_replace(config_path, normalized, extra_content_on_create=_commented_sections_for_save(normalized))
         _mark_empty_read_saved(source_config)
@@ -2281,7 +2281,6 @@ def load_env() -> dict[str, str]:
     # through the owner-installed scope, so the .env layer is empty here.
     if _worker_config_snapshot() is not None:
         return {}
-    from agent.secret_scope import load_env_file  # the one .env tokenizer; also installs profile scopes
 
     env = load_env_file(get_env_path())
     _note_policy("note_env_policy", env.get("HERMES_REDACT_SECRETS"))
@@ -2311,8 +2310,6 @@ def _parse_env_value(raw_value: str) -> str:
 def invalidate_env_cache() -> None:
     """Drop the ``.env`` memo so the next ``load_env()`` sees a write even on coarse-mtime filesystems
     (save_env_value / remove_env_value / sanitize_env_file call this)."""
-    from agent.secret_scope import invalidate_env_file_cache
-
     invalidate_env_file_cache()
 
 

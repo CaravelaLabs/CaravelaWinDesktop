@@ -12983,6 +12983,11 @@
             "default": false,
             "title": "Device Bridge Profiles",
             "type": "boolean"
+          },
+          "device_bridge_connections": {
+            "default": false,
+            "title": "Device Bridge Connections",
+            "type": "boolean"
           }
         },
         "required": [
@@ -50818,6 +50823,12 @@
             "maxItems": 512,
             "title": "Off Profiles",
             "type": "array"
+          },
+          "connection_id": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Connection Id",
+            "type": "string"
           }
         },
         "required": [

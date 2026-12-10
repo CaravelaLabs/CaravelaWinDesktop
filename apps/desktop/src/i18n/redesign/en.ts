@@ -283,8 +283,9 @@ export const enRedesign: RedesignOverlay = {
     },
     about: {
       channel: {
+        backendTitle: 'Machine update channel',
         heldBody: v =>
-          `This build is newer than stable release ${v}. Your chats already use a Caravela runtime that ${v} cannot open, so Caravela stays on this build until a newer stable release ships.`
+          `This build is newer than release ${v}. Your chats already use a Caravela runtime that ${v} cannot open, so Caravela stays on this build until a newer release ships.`
       }
     },
     connections: {

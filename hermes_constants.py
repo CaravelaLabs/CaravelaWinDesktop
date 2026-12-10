@@ -112,6 +112,25 @@ def account_default_hermes_home() -> Path:
     return _get_platform_default_hermes_home() if same else _platform_default_hermes_home(os.environ, lambda: account)
 
 
+def _apply_pardir(spelled: str) -> str:
+    """*spelled* with its ``..`` applied as the OS applies them. POSIX resolves a ``..`` after the
+    symlink before it, so a ``..`` that follows a symlink climbs the link's target (that prefix comes
+    back realpath'd), and any other ``..`` drops the component before it, which keeps the spelling
+    of a symlinked root or ``profiles/`` dir. Windows collapses ``..`` lexically first, as
+    ``normpath`` does."""
+    if os.name == "nt":
+        return os.path.normpath(spelled)
+    if "\0" in spelled:
+        raise ValueError("embedded null byte")
+    path = os.sep
+    for part in (spelled if os.path.isabs(spelled) else os.path.join(os.getcwd(), spelled)).split(os.sep):
+        if part == os.pardir:
+            path = os.path.dirname(os.path.realpath(path) if os.path.islink(path) else path)
+        elif part and part != os.curdir:
+            path = os.path.join(path, part)
+    return path
+
+
 def _hermes_root_of(native_home: Path, env_path: Path | None) -> Path:
     """The root that holds *env_path*: the native home, a custom root, or *env_path* itself."""
     if env_path is None:
@@ -119,8 +138,16 @@ def _hermes_root_of(native_home: Path, env_path: Path | None) -> Path:
     try:
         env_path.resolve().relative_to(native_home.resolve())  # under ~/.hermes (normal or profile mode)
     except ValueError:  # Docker/custom root: <root>/profiles/<name> -> <root>, else HERMES_HOME itself
-        return env_path.parent.parent if env_path.parent.name == "profiles" else env_path
+        return profile_layout_root(env_path)
     return native_home
+
+
+def profile_layout_root(env_path: Path) -> Path:
+    """Strip a named-profile suffix without rewriting an unrelated home or a plain root alias."""
+    home = env_path
+    if os.pardir in env_path.parts and "\0" not in str(env_path):
+        home = Path(_apply_pardir(str(env_path)))
+    return home.parent.parent if home.parent.name == "profiles" else env_path
 
 
 _ENV_REFERENCE = re.compile(r"%([^%]+)%|\$\{([^}]+)\}|\$([A-Za-z0-9_-]+)")
@@ -384,6 +411,8 @@ def profile_name_for_home(path: str | Path | None) -> str | None:
         return None
     current = Path(path).expanduser()
     try:
+        if os.pardir in current.parts:  # x/../w is w, never x: the walk below reads parents lexically
+            current = Path(_apply_pardir(str(current)))
         default_root = get_default_hermes_root()
         for candidate in (current, current.resolve(strict=False)):
             if candidate == default_root or candidate == default_root.resolve(strict=False):
@@ -512,7 +541,6 @@ def _refuse_retired_profile_home(event: str, args: tuple) -> None:
     before this guard. A backup restore runs with the guard off
     (:func:`restoring_profile_homes`), as before it. Only this process's own root is guarded. Not
     covered: a ``dir_fd``-relative mkdir, a path through a symlink to ``profiles/`` under another name, a
-    custom-root ``HERMES_HOME`` spelled ``<root>/profiles/x/../<name>`` (its own root to every caller), a
     process that never imports this module, and a delete that lands between this check and the mkdir.
     A home one of those makes keeps its record: list and serve skip
     it, and create replaces it after a delete when it holds no identity files, else (and always after a
@@ -533,9 +561,8 @@ def _refuse_retired_profile_home(event: str, args: tuple) -> None:
     elif args[2] != -1:  # relative to a dir_fd; no Hermes creator uses one
         return
     raw, path = path, os.path.normpath(os.path.abspath(path))
-    if os.name != "nt" and os.pardir in raw.split(os.sep):  # POSIX mkdir resolves ".." after symlinks (Windows
-        spelled = raw.rstrip(os.sep) or raw  # collapses it first, as normpath did): resolve the parent as it will
-        path = os.path.join(os.path.realpath(os.path.dirname(spelled) or os.curdir), os.path.basename(spelled))
+    if os.name != "nt" and os.pardir in raw.split(os.sep):  # Windows collapses it first, as normpath did
+        path = _apply_pardir(raw)
     parent, name = os.path.split(path)
     if os.path.basename(parent) != "profiles" or name.startswith(".") or not name:
         return

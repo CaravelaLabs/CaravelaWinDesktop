@@ -45,6 +45,9 @@ const transport = vi.hoisted(() => ({
   failure: null as unknown,
   geminiHandlers: [] as VoiceLiveHandlers[],
   handlers: [] as VoiceLiveHandlers[],
+  socketHandlers: [] as VoiceLiveHandlers[],
+  /** The Realtime socket transport has every word the user said (`userWordsSettled`). */
+  socketWordsSettled: true,
   sessions: [] as {
     instruct: ReturnType<typeof vi.fn>
     progress: ReturnType<typeof vi.fn>
@@ -114,6 +117,30 @@ vi.mock('@/lib/gemini-live', () => ({
   }
 }))
 
+vi.mock('@/lib/realtime-socket-live', () => ({
+  RealtimeSocketLiveSession: class {
+    activeDelegationId: null | string = null
+    close = vi.fn()
+    connected = true
+    instruct = vi.fn()
+    progress = vi.fn()
+    sessionId: null | string = null
+    setMuted = vi.fn()
+    speak = vi.fn()
+    think = vi.fn()
+    wrapUp = vi.fn()
+    contextWindow = () => transport.context
+    userWordsSettled = () => transport.socketWordsSettled
+
+    constructor(_engine: string, handlers: VoiceLiveHandlers) {
+      transport.socketHandlers.push(handlers)
+      transport.sessions.push(this)
+    }
+
+    async start(): Promise<void> {}
+  }
+}))
+
 const voice = en.notifications.voice
 
 function mountLive(extra: { onReconnect?: () => void } = {}) {
@@ -156,6 +183,7 @@ function resetToasts() {
   transport.failure = null
   transport.handlers.length = 0
   transport.geminiHandlers.length = 0
+  transport.socketHandlers.length = 0
   transport.context = []
 }
 
@@ -252,6 +280,18 @@ describe('GPT-Live delegation → Caravela turn', () => {
     ])
 
     expect(prompt).toBe('Yes, first prep the A2P call then build the dashboard and refresh UAT.')
+  })
+
+  it("a voice reply never cuts the user's words: only an earlier delegation bounds a request", () => {
+    const asked = { endMs: 1000, speaker: 'user' as const, startMs: 0, text: 'What time is it?' }
+    const context = [
+      asked,
+      { endMs: 1500, speaker: 'assistant' as const, startMs: 1000, text: 'Nine PM.' },
+      { endMs: 2500, speaker: 'user' as const, startMs: 1500, text: 'Find dinner nearby' }
+    ]
+
+    expect(delegationPrompt(context).prompt).toBe('What time is it? Find dinner nearby')
+    expect(delegationPrompt(context, asked).prompt).toBe('Find dinner nearby')
   })
 
   it('splits a long reply into vendor-sized commentary appends on sentence boundaries', () => {
@@ -421,6 +461,162 @@ describe('Gemini Live mode in useVoiceLiveConversation', () => {
 
     expect(onInterrupt).toHaveBeenCalledTimes(1)
     expect(hook.result.current.status).toBe('listening')
+  })
+
+  // Recorded live (lvf-s2-04): Gemini called ask_hermes, then the same request again 0.92 s later
+  // while the turn ran. The second one interrupted the first ("Your request was not processed")
+  // and the chat showed the request twice.
+  it('the same request handed off twice while its turn runs is that turn, not a newer one', async () => {
+    vi.useFakeTimers()
+    const onSubmit = vi.fn()
+    const onInterrupt = vi.fn()
+    const hook = renderHook(
+      ({ busy }: { busy: boolean }) =>
+        useVoiceLiveConversation({
+          busy,
+          consumePendingResponse: vi.fn(),
+          enabled: true,
+          mode: 'gemini-live',
+          onInterrupt,
+          onSubmit,
+          pendingResponse: () => null,
+          seedHistory: () => []
+        }),
+      { initialProps: { busy: false } }
+    )
+
+    try {
+      await act(async () => {
+        await hook.result.current.start()
+      })
+      const handlers = transport.geminiHandlers[0]
+      const heard = [
+        { endMs: 1_000, speaker: 'user' as const, startMs: 0, text: "What's the weather like in Tokyo right now?" }
+      ]
+      transport.context = heard
+
+      act(() => {
+        handlers.onDelegation('gemini_del_1', heard, {
+          action: 'ask',
+          request: 'What is the current weather in Tokyo?'
+        })
+      })
+      hook.rerender({ busy: true })
+      act(() => {
+        vi.advanceTimersByTime(920)
+      })
+      act(() => {
+        handlers.onDelegation('gemini_del_2', heard, {
+          action: 'ask',
+          request: 'What is the current weather in Tokyo? '
+        })
+      })
+
+      expect(onSubmit).toHaveBeenCalledTimes(1)
+      expect(onInterrupt).not.toHaveBeenCalled()
+
+      // A different request still supersedes the running one.
+      act(() => {
+        handlers.onDelegation('gemini_del_3', heard, { action: 'ask', request: 'What about Osaka?' })
+      })
+
+      expect(onInterrupt).toHaveBeenCalledTimes(1)
+      expect(onSubmit).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('Grok Voice delegation → Caravela turn', () => {
+  beforeEach(resetToasts)
+  afterEach(() => {
+    cleanup()
+    transport.socketWordsSettled = true
+  })
+
+  async function openGrok() {
+    const onSubmit = vi.fn()
+    const hook = renderHook(() =>
+      useVoiceLiveConversation({
+        busy: false,
+        consumePendingResponse: vi.fn(),
+        enabled: true,
+        mode: 'grok-live',
+        onSubmit,
+        pendingResponse: () => null,
+        seedHistory: () => []
+      })
+    )
+
+    await act(async () => {
+      await hook.result.current.start()
+    })
+
+    return { handlers: transport.socketHandlers.at(-1) as VoiceLiveHandlers, onSubmit }
+  }
+
+  it("the chat shows the user's words, not the voice's rewrite; the rewrite reaches the model only", async () => {
+    const { handlers, onSubmit } = await openGrok()
+    const said = "Hey, can you check this weekend's forecast for San Francisco and find me three trails"
+    const rewrite = "Check this weekend's weather forecast for San Francisco, identify which day is better"
+    const context = [{ endMs: 1_000, speaker: 'user' as const, startMs: 0, text: said }]
+
+    act(() => {
+      handlers.onDelegation('call_1', context, { action: 'ask', request: rewrite })
+    })
+
+    expect(onSubmit).toHaveBeenCalledWith(said, expect.stringContaining(`User: ${said}`))
+    expect(onSubmit.mock.calls[0][1]).toContain(rewrite)
+
+    // Words still transcribing are not in the window yet: the voice's request stands in for them,
+    // never an older utterance.
+    transport.socketWordsSettled = false
+    const next = await openGrok()
+
+    act(() => {
+      next.handlers.onDelegation('call_2', context, { action: 'ask', request: 'What time is it in Tokyo?' })
+    })
+
+    expect(next.onSubmit).toHaveBeenCalledWith('What time is it in Tokyo?', `User: ${said}`)
+  })
+
+  it('a new request never repeats the words an earlier delegation already took', async () => {
+    const { handlers, onSubmit } = await openGrok()
+    const first = { endMs: 1_000, speaker: 'user' as const, startMs: 0, text: 'Book a table for two at eight ' }
+    const ack = { endMs: 1_200, speaker: 'assistant' as const, startMs: 1_000, text: 'Got it.' }
+    const second = { endMs: 2_000, speaker: 'user' as const, startMs: 1_200, text: 'Also find parking near it ' }
+
+    act(() => {
+      handlers.onDelegation('call_1', [first], { action: 'ask', request: 'Book a table for two at 8 PM' })
+    })
+    act(() => {
+      handlers.onDelegation('call_2', [first, ack, second], {
+        action: 'ask',
+        request: 'Find parking near the restaurant'
+      })
+    })
+
+    expect(onSubmit.mock.calls.map(call => call[0])).toEqual([
+      'Book a table for two at eight',
+      'Also find parking near it'
+    ])
+  })
+
+  it('words that cancelled a task never open the next request', async () => {
+    const { handlers, onSubmit } = await openGrok()
+    const cancel = { endMs: 1_000, speaker: 'user' as const, startMs: 0, text: 'Never mind, cancel that ' }
+    const ack = { endMs: 1_200, speaker: 'assistant' as const, startMs: 1_000, text: 'Okay, stopped.' }
+    const next = { endMs: 2_000, speaker: 'user' as const, startMs: 1_200, text: 'Find parking downtown ' }
+
+    act(() => {
+      handlers.onDelegation('call_1', [cancel], { action: 'cancel' })
+    })
+    act(() => {
+      handlers.onDelegation('call_2', [cancel, ack, next], { action: 'ask', request: 'Find parking downtown' })
+    })
+
+    expect(onSubmit.mock.calls.map(call => call[0])).toEqual(['Find parking downtown'])
   })
 })
 
@@ -954,8 +1150,11 @@ describe('Live voice while Caravela works', () => {
     })
     const userSays = (text: string) => act(() => handlers.onTranscript?.({ endMs: 1, speaker: 'user', startMs: 0, text }))
 
+    // The transport keeps one fragment per thing said: every delegation's window holds the same ones.
+    const request = { endMs: 1, speaker: 'user' as const, startMs: 0, text: 'plan a hike for the better weekend day' }
+
     act(() => {
-      handlers.onDelegation('d1', [{ endMs: 1, speaker: 'user', startMs: 0, text: 'plan a hike for the better weekend day' }])
+      handlers.onDelegation('d1', [request])
     })
     hook.rerender({ busy: true })
 
@@ -963,7 +1162,7 @@ describe('Live voice while Caravela works', () => {
     const asksStatus = () =>
       act(() => {
         handlers.onDelegation('d2', [
-          { endMs: 1, speaker: 'user', startMs: 0, text: 'plan a hike for the better weekend day' },
+          request,
           { endMs: 2, speaker: 'assistant', startMs: 1, text: "Sure, I'll check the forecast and the trails." },
           { endMs: 3, speaker: 'user', startMs: 2, text: 'How far along are you?' }
         ])
@@ -1023,6 +1222,97 @@ describe('Live voice while Caravela works', () => {
     hook.rerender({ busy: false })
     await wait(3_000)
     expect(session.speak.mock.calls).toEqual([['d1', 'Saturday is the better day.']])
+  })
+
+  it.each([
+    ["Use Rome. How's it going?", [['Use Rome.']]],
+    ["Thanks. How's it going?", []]
+  ])('a short change said with a status question mid-task still reaches Caravela: %s', async (said, asides) => {
+    // Review of the status split: judged on the change alone, a 2-word correction was too short to
+    // read as one and was lost; a reaction plus a status question is still the voice's to answer.
+    const onAside = vi.fn(async () => true)
+    const hook = renderHook(() =>
+      useVoiceLiveConversation({
+        busy: true,
+        consumePendingResponse: vi.fn(),
+        enabled: true,
+        onAside,
+        onSubmit: vi.fn(),
+        pendingResponse: () => null,
+        seedHistory: () => []
+      })
+    )
+    await act(async () => {
+      await hook.result.current.start()
+    })
+    const handlers = transport.handlers.at(-1)!
+    const fragment = (speaker: 'assistant' | 'user', text: string) => ({ endMs: 1, speaker, startMs: 0, text })
+
+    act(() => {
+      handlers.onDelegation('d1', [fragment('user', 'Weekend weather in Lisbon, Madrid and Paris')])
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000)
+    })
+    act(() => handlers.onTranscript?.(fragment('user', said)))
+    transport.context = [fragment('user', said), fragment('assistant', 'Still on it.')]
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_600)
+      void handlers.onDelegation('d1', transport.context, { action: 'aside', request: said })
+      await vi.advanceTimersByTimeAsync(5_000)
+    })
+
+    expect(onAside.mock.calls).toEqual(asides)
+  })
+
+  it('a status question said right after a change mid-task reaches Caravela without the status question', async () => {
+    // Live (GPT-Live, lvf-gpt-02 / lvf-s3-01): "Actually, swap Paris for Rome." then "How's it going?"
+    // 1.4 s later settle as ONE aside; the whole of it went to Caravela, which answered "I'm doing well".
+    const onAside = vi.fn(async () => true)
+    const onSubmit = vi.fn()
+    const hook = renderHook(() =>
+      useVoiceLiveConversation({
+        busy: true,
+        consumePendingResponse: vi.fn(),
+        enabled: true,
+        onAside,
+        onSubmit,
+        pendingResponse: () => null,
+        seedHistory: () => []
+      })
+    )
+    await act(async () => {
+      await hook.result.current.start()
+    })
+    const handlers = transport.handlers.at(-1)!
+    const fragment = (speaker: 'assistant' | 'user', text: string) => ({ endMs: 1, speaker, startMs: 0, text })
+    const said = "Actually swap Paris for Rome. How's it going?"
+
+    act(() => {
+      handlers.onDelegation('d1', [fragment('user', 'Weekend weather in Lisbon, Madrid and Paris')])
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000)
+    })
+    act(() => handlers.onTranscript?.(fragment('user', said)))
+    transport.context = [fragment('user', said), fragment('assistant', 'Still on it, checking Rome now.')]
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_600)
+      void handlers.onDelegation('d1', transport.context, { action: 'aside', request: said })
+      await vi.advanceTimersByTimeAsync(5_000)
+    })
+
+    expect(onAside.mock.calls).toEqual([['Actually swap Paris for Rome.']])
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+
+    // Grok Voice delegates the same breath (lvf-s3-02): the change is the request, not the question.
+    act(() => {
+      void handlers.onDelegation('d2', [fragment('user', "Actually, swap Paris for Madrid. How's it going?")])
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100)
+    })
+    expect(onSubmit).toHaveBeenLastCalledWith('Actually, swap Paris for Madrid.', expect.any(String))
   })
 
   it('a running turn\'s partial answer is not carried into the request that supersedes it', async () => {
@@ -1635,5 +1925,66 @@ describe('Live voice while Caravela works', () => {
     expect(answer).toHaveBeenCalledOnce()
     expect(onAside).not.toHaveBeenCalled()
     expect(onSubmit).toHaveBeenCalledOnce()
+  })
+})
+
+describe('Words the voice answered itself never join the next request', () => {
+  beforeEach(() => {
+    resetToasts()
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it('Greptile repro: a status question the voice answered is not prepended to the next request', async () => {
+    const onSubmit = vi.fn()
+    const turn: { reply: null | VoiceReply } = { reply: null }
+    const hook = renderHook(
+      ({ busy }: { busy: boolean }) =>
+        useVoiceLiveConversation({
+          busy,
+          consumePendingResponse: () => {
+            turn.reply = null
+          },
+          enabled: true,
+          onSubmit,
+          pendingResponse: () => turn.reply,
+          seedHistory: () => []
+        }),
+      { initialProps: { busy: false } }
+    )
+
+    await act(async () => {
+      await hook.result.current.start()
+    })
+    const handlers = transport.handlers.at(-1)!
+    const request = { endMs: 1, speaker: 'user' as const, startMs: 0, text: 'plan a hike for the better weekend day' }
+    const ack = { endMs: 2, speaker: 'assistant' as const, startMs: 1, text: "Sure, I'll check the forecast." }
+    const status = { endMs: 3, speaker: 'user' as const, startMs: 2, text: 'How far along are you?' }
+    const reply = { endMs: 4, speaker: 'assistant' as const, startMs: 3, text: 'Still on it.' }
+    const more = { endMs: 5, speaker: 'user' as const, startMs: 4, text: 'Also email it to Sam.' }
+
+    // Braces: `onDelegation` is async, and an act() handed its promise unawaited wedges React's act
+    // queue for every later test in the worker (the ui project does not isolate files).
+    act(() => {
+      handlers.onDelegation('d1', [request])
+    })
+    hook.rerender({ busy: true })
+    act(() => {
+      handlers.onDelegation('d2', [request, ack, status])
+    })
+    act(() => {
+      handlers.onDelegation('d3', [request, ack, status, reply, more])
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3_000)
+    })
+
+    expect(onSubmit.mock.calls.map(call => call[0])).toEqual([
+      'plan a hike for the better weekend day',
+      'Also email it to Sam.'
+    ])
   })
 })

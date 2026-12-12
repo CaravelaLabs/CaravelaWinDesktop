@@ -237,7 +237,16 @@ export const ruOverrides = {
       transcriptionFailed: 'Не удалось расшифровать речь',
       transcriptionUnavailable: 'Расшифровка речи пока недоступна.',
       tryRecordingAgain: 'Попробуйте записать ещё раз.',
-      unavailable: 'Голос недоступен'
+      unavailable: 'Голос недоступен',
+      liveEnded: 'Сеанс живого голоса завершён',
+      liveEndedConnectionLost: 'Сеанс живого голоса потерял соединение.',
+      liveEndedClosed: 'Сервис закрыл сеанс живого голоса.',
+      liveEndedSessionLimit: 'Живой голосовой звонок достиг 10-минутного лимита сервиса.',
+      liveCallAgain: 'Позвонить снова',
+      liveError: 'Живой голос',
+      liveDelegationFailed: 'Не удалось передать запрос Caravela',
+      liveUnavailable: reason =>
+        `Живой голосовой чат недоступен: ${reason}. Вместо него используется распознавание речи.`
     },
     native: {
       approvalTitle: 'Требуется одобрение',
@@ -726,6 +735,14 @@ export const ruOverrides = {
       }
     },
     fieldLabels: defineFieldCopy({
+      'voice.voiceChatMode': 'Режим голосового чата',
+      'voice.gptLive.voice': 'Голос GPT-Live',
+      'voice.gptLive.instructions': 'Персона GPT-Live',
+      'voice.clientDirect': 'Обращаться к голосовым провайдерам напрямую',
+      'stt.streaming': 'Живая расшифровка',
+      'stt.openai.streamingModel': 'Модель живой расшифровки OpenAI',
+      'stt.xai.model': 'Модель xAI STT',
+      'stt.deepinfra.model': 'Модель DeepInfra STT',
       model: 'Модель по умолчанию',
       modelContextLength:
         'Переопределяет обнаруженное окно контекста ТОЛЬКО основной модели чата (в токенах). Оставьте 0, чтобы использовать обнаруженное значение выбранной модели. Не влияет на вспомогательные модели и модели MoA.',
@@ -796,6 +813,11 @@ export const ruOverrides = {
           model: 'Модель Grok Voice',
           voice: 'Голос Grok Voice',
           instructions: 'Персона Grok Voice'
+        },
+        elevenlabsLive: {
+          model: 'Модель ElevenLabs Realtime',
+          voice: 'Голос ElevenLabs Realtime',
+          instructions: 'Персона ElevenLabs Realtime'
         },
         geminiLive: {
           model: 'Модель Gemini Live',
@@ -915,6 +937,15 @@ export const ruOverrides = {
       }
     }),
     fieldDescriptions: defineFieldCopy({
+      'voice.clientDirect':
+        'Когда приложение подключено к удалённой машине, оно само обращается к провайдерам распознавания и синтеза речи с её настройками и ключом, а не передаёт звук через машину. Если выключено, весь звук идёт через машину.',
+      'stt.streaming':
+        'Показывает текст, пока вы говорите (OpenAI, xAI, ElevenLabs). При любой ошибке используется запись.',
+      'voice.gptLive.instructions':
+        'Дополнительные предложения для персоны живого голоса (тон, темп, язык). Caravela сохраняет свой системный промпт.',
+      'voice.gptLive.voice': 'Голос для режима GPT-Live. Можно указать ID собственного голоса.',
+      'voice.voiceChatMode':
+        '«Авто» выбирает первый живой голос ниже, который может запуститься (GPT-Live, затем Grok Voice, затем Gemini Live), иначе — цепочку. Цепочка превращает вашу речь в текст для Caravela, а ответ зачитывает через провайдеров ниже. GPT-Live, Grok Voice и Gemini Live разговаривают через одну живую голосовую модель, которая передаёт настоящие задачи Caravela. GPT-Live работает по входу ChatGPT или по API-ключу OpenAI ($0.05 в минуту за голосовой слой), Grok Voice — по входу SuperGrok / X Premium+ или по API-ключу xAI, Gemini Live — по API-ключу Gemini; аккаунты ниже определяют, что использует каждый. ElevenLabs Realtime включается только вручную: он использует ваш API-ключ ElevenLabs и кредиты плана ($0.08 в минуту плюс токены модели).',
       model: 'Используется для новых чатов, если вы не выберете другую модель в композере.',
       modelContextLength: 'Оставьте 0, чтобы использовать обнаруженное окно контекста выбранной модели.',
       fallbackProviders:
@@ -982,6 +1013,11 @@ export const ruOverrides = {
           model: 'Голосовая модель реального времени от xAI для полнодуплексного голосового чата.',
           voice: 'Голос для режима Grok Voice.',
           instructions: 'Дополнительные фразы для голосовой персоны Grok Voice (тон, темп, язык). Caravela сохраняет свой системный промпт.'
+        },
+        elevenlabsLive: {
+          model: 'Модель ElevenLabs Realtime: Mini — самая быстрая и дешёвая, Max рассуждает перед ответом.',
+          voice: 'Голос для режима ElevenLabs Realtime (имя голоса ElevenLabs Realtime).',
+          instructions: 'Дополнительные фразы для голосовой персоны ElevenLabs (тон, темп, язык). Caravela сохраняет собственный системный промпт.'
         },
         geminiLive: {
           model: 'Нативная аудиомодель Gemini Live для полнодуплексного голосового чата.',
@@ -2865,7 +2901,7 @@ export const ruOverrides = {
     voiceEngineGeminiLive: 'Gemini Live (полнодуплексный, делегирует Caravela)',
     voiceEngineLiveNeedsKey: 'GPT-Live: войдите или добавьте API-ключ OpenAI',
     voiceEngineGeminiLiveNeedsKey: 'Gemini Live: добавьте API-ключ Gemini',
-    voiceEngineNotInNous: 'Живые голоса работают через ваш собственный аккаунт OpenAI, xAI или Google, а не через подписку Nous. Распознавание речи + голос Caravela работает с Nous.',
+    voiceEngineNotInNous: 'Живые голоса работают через ваш собственный аккаунт OpenAI, xAI, Google или ElevenLabs, а не через подписку Nous. Распознавание речи + голос Caravela работает с Nous.',
     voiceAccessDescription: 'Живые голоса работают по входу в подписку или по вашему API-ключу. Если есть оба, сначала используется подписка, а API-ключ подключается, когда голосовой лимит плана исчерпан.',
     voiceAccessUse: engine => `${engine} работает через`,
     voiceAccessAuto: 'Сначала подписка, потом API-ключ',
@@ -2873,7 +2909,8 @@ export const ruOverrides = {
     voiceAccessApiKeyOnly: vendor => `Только API-ключ ${vendor}`,
     voiceAccessSignedIn: account => `Вход ${account}: подключён`,
     voiceAccessNotSignedIn: account => `Вход ${account}: не подключён`,
-    voiceAccessNoSubscription: 'Ни одна подписка не включает Gemini Live: нужен API-ключ Gemini.',
+    voiceAccessNoSubscription: (engine, vendor) =>
+      `У ${engine} нет входа по подписке: он работает по вашему API-ключу ${vendor}.`,
     voiceAccessKeyAdded: vendor => `API-ключ ${vendor}: добавлен`,
     voiceAccessKeyMissing: vendor => `API-ключ ${vendor}: не добавлен`,
     voiceAccessAddKey: 'Добавить API-ключ',
@@ -2882,10 +2919,19 @@ export const ruOverrides = {
     voiceAccessNextNone: 'Следующий звонок: пока недоступен.',
     voiceAccessNextPinned: 'Следующий звонок: недоступен при этом выборе. Войдите или выберите другой вариант выше.',
     voiceEngineGeminiLiveShort: 'Gemini Live',
+    voiceEngine: 'Движок голосового чата',
+    voiceEngineChained: 'Распознавание речи + голос Caravela',
+    voiceEngineChainedShort: 'распознавание речи',
+    voiceEngineChangeFailed: 'Не удалось сменить движок голосового чата',
+    voiceEngineLive: 'GPT-Live (полнодуплексный, делегирует Caravela)',
+    voiceEngineLiveShort: 'GPT-Live',
     voiceEngineAuto: 'Авто (лучший живой голос с ключом)',
     voiceEngineAutoPicked: name => `Авто — ${name}`,
     voiceEngineGrokLive: 'Grok Voice (полнодуплексный, делегирует Caravela)',
     voiceEngineGrokLiveNeedsKey: 'Grok Voice: войдите или добавьте API-ключ xAI',
+    voiceEngineElevenLabsLive: 'ElevenLabs Realtime (полнодуплексный, делегирует Caravela)',
+    voiceEngineElevenLabsLiveNeedsKey: 'ElevenLabs Realtime: добавьте API-ключ ElevenLabs',
+    voiceEngineElevenLabsLiveShort: 'ElevenLabs',
     voiceEngineGrokLiveShort: 'Grok Voice',
     voiceEngineSignIn: account => `Войти через ${account}`,
     voiceDictation: 'Голосовая диктовка',
@@ -3195,6 +3241,8 @@ export const ruOverrides = {
       scopeUncommitted: 'Незакоммиченные',
       scopeBranch: 'Ветка',
       scopeLastTurn: 'Последний ход',
+      pinnedTo: title => `Закреплено за чатом «${title}»`,
+      pinnedToOtherChat: 'Закреплено за другим чатом',
       commit: 'Коммит',
       commitAndPush: 'Коммит и Push',
       commitPlaceholder: shortcut => `Сообщение (${shortcut} — коммит)`,

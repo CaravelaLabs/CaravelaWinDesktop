@@ -14,7 +14,7 @@ const handlers: VoiceLiveHandlers = {
   onError: () => undefined
 }
 
-async function connected() {
+async function connected(own: Partial<VoiceLiveHandlers> = {}) {
   const sent: Record<string, unknown>[] = []
   const listeners: Record<string, (event: { data: string }) => void> = {}
 
@@ -49,13 +49,21 @@ async function connected() {
     }
   })
 
-  const session = new VoiceLiveSession(handlers)
+  const session = new VoiceLiveSession({ ...handlers, ...own })
   await session.start([])
 
   const userSays = (delta: string) =>
     listeners.message({ data: JSON.stringify({ delta, end_ms: 1, start_ms: 0, type: 'session.input_transcript.delta' }) })
 
-  return { sent, session, userSays }
+  const voiceSays = (delta: string) =>
+    listeners.message({ data: JSON.stringify({ delta, end_ms: 1, start_ms: 0, type: 'session.output_transcript.delta' }) })
+
+  const delegates = (id: string) =>
+    listeners.message({
+      data: JSON.stringify({ delegation: { id, target: 'client', type: 'delegation' }, type: 'session.delegation.created' })
+    })
+
+  return { delegates, sent, session, userSays, voiceSays }
 }
 
 afterEach(() => {
@@ -144,5 +152,134 @@ describe('GPT-Live status notes', () => {
     expect(sent.filter(frame => frame.type === 'session.commentary.append')).toEqual([
       { content: REPLY, delegation_id: 'd1', event_id: 'say_3', type: 'session.commentary.append' }
     ])
+  })
+})
+
+describe('GPT-Live corrections it keeps to itself', () => {
+  // Live, about half the time GPT-Live answered "Actually, swap Paris for Rome" with "Okay, checking
+  // Lisbon, Madrid and Rome" and opened no delegation: the change never reached Caravela, which said
+  // the Paris answer or nothing at all.
+  it('an utterance with no delegation after a delegated task reaches the hook as an aside, a delegated one does not', async () => {
+    vi.useFakeTimers()
+    const onDelegation = vi.fn()
+    const { delegates, userSays } = await connected({ onDelegation })
+
+    userSays('Check the weekend weather')
+    delegates('d1')
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(onDelegation.mock.calls.map(([id, , options]) => [id, options])).toEqual([['d1', { utterance: 1 }]])
+
+    userSays('Actually, swap')
+    await vi.advanceTimersByTimeAsync(800)
+    userSays(' Paris for Rome.')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(onDelegation).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(600)
+
+    expect(onDelegation).toHaveBeenCalledTimes(2)
+    expect(onDelegation.mock.calls[1][0]).toBe('d1')
+    expect(onDelegation.mock.calls[1][2]).toEqual({ action: 'aside', request: 'Actually, swap Paris for Rome.', utterance: 2 })
+
+    userSays('And add Berlin.')
+    delegates('d2')
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(onDelegation.mock.calls.map(([id, , options]) => [id, options?.action])).toEqual([
+      ['d1', undefined],
+      ['d1', 'aside'],
+      ['d2', undefined]
+    ])
+    vi.useRealTimers()
+  })
+
+  it('a correction said right after the delegation reaches the task, however soon (review repro: 800 ms)', async () => {
+    vi.useFakeTimers()
+    const onDelegation = vi.fn()
+    const { delegates, userSays } = await connected({ onDelegation })
+
+    userSays('Weekend weather in Lisbon, Madrid and Paris')
+    await vi.advanceTimersByTimeAsync(500)
+    delegates('d1')
+    await vi.advanceTimersByTimeAsync(800)
+    userSays(' Actually, swap Paris for Rome.')
+    await vi.advanceTimersByTimeAsync(2_000)
+
+    // The delegation was still held for the user's last words: the correction is part of its request.
+    expect(onDelegation.mock.calls.map(([id, , options]) => [id, options])).toEqual([['d1', { utterance: 1 }]])
+    expect(onDelegation.mock.calls[0][1].map((fragment: { text: string }) => fragment.text).join('')).toBe(
+      'Weekend weather in Lisbon, Madrid and Paris Actually, swap Paris for Rome.'
+    )
+
+    // Said once the delegation is out, it is its own utterance, an aside to the task.
+    userSays('And add Berlin.')
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(onDelegation.mock.calls[1]).toEqual(['d1', expect.any(Array), { action: 'aside', request: 'And add Berlin.', utterance: 2 }])
+    vi.useRealTimers()
+  })
+})
+
+describe('GPT-Live delegating at a pause mid-request', () => {
+  // hl6: GPT-Live delegated at a 0.6 s pause, so "and save it to a file called hike plan" became a
+  // second request (an aside row) instead of part of the first.
+  it('a delegation opened while the user may still be talking waits for the rest, which joins its request', async () => {
+    vi.useFakeTimers()
+    const onDelegation = vi.fn()
+    const { delegates, userSays, voiceSays } = await connected({ onDelegation })
+
+    userSays('Find three trails for the better day,')
+    await vi.advanceTimersByTimeAsync(700)
+    delegates('d1')
+    voiceSays("I'll check that.")
+    await vi.advanceTimersByTimeAsync(500)
+    userSays(' and save it to a file called hike plan.')
+    await vi.advanceTimersByTimeAsync(1_400)
+    expect(onDelegation).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(onDelegation).toHaveBeenCalledOnce()
+    const [id, context, options] = onDelegation.mock.calls[0]
+    expect(id).toBe('d1')
+    expect(context.map((fragment: { text: string }) => fragment.text).join('')).toBe(
+      'Find three trails for the better day, and save it to a file called hike plan.'
+    )
+    expect(options).toEqual({ utterance: 1 })
+    vi.useRealTimers()
+  })
+
+  it("the voice's acknowledgement before the delegation does not split the request (review repro)", async () => {
+    vi.useFakeTimers()
+    const onDelegation = vi.fn()
+    const { delegates, userSays, voiceSays } = await connected({ onDelegation })
+
+    voiceSays('Hi, what can I do for you?')
+    await vi.advanceTimersByTimeAsync(2_000)
+    userSays('Find three trails,')
+    await vi.advanceTimersByTimeAsync(400)
+    voiceSays("I'll check the forecast and trails.")
+    await vi.advanceTimersByTimeAsync(300)
+    delegates('d1')
+    await vi.advanceTimersByTimeAsync(500)
+    userSays(' and save them to hikeplan.md.')
+    await vi.advanceTimersByTimeAsync(4_000)
+
+    expect(onDelegation).toHaveBeenCalledOnce()
+    const context = onDelegation.mock.calls[0][1] as { speaker: string; text: string }[]
+    // Earlier conversation stays; inside the held utterance only the user's words are the request.
+    expect(context.map(fragment => fragment.text).join('')).toBe(
+      'Hi, what can I do for you?Find three trails, and save them to hikeplan.md.'
+    )
+    vi.useRealTimers()
+  })
+
+  it('a delegation after the user has gone quiet is handed over at once', async () => {
+    vi.useFakeTimers()
+    const onDelegation = vi.fn()
+    const { delegates, userSays } = await connected({ onDelegation })
+
+    userSays('Check the weekend weather.')
+    await vi.advanceTimersByTimeAsync(1_600)
+    delegates('d1')
+
+    expect(onDelegation).toHaveBeenCalledOnce()
+    vi.useRealTimers()
   })
 })

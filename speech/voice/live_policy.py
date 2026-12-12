@@ -17,6 +17,7 @@ import logging
 import re
 from typing import Any
 
+from agent.voice_turn_route import voice_instructions
 from utils.env import is_truthy_value
 
 logger = logging.getLogger(__name__)
@@ -34,9 +35,13 @@ LIVE_PERSONA = (
     "You are Hermes, a calm and friendly voice assistant. Speak naturally at an unhurried pace. "
     "Be clear and direct, not overly cheerful. If the user is frustrated, acknowledge it briefly "
     "and focus on the next helpful step.\n\n"
-    "Backchannel policy: Use moderate backchannels. Acknowledge naturally without competing with "
-    "the main response.\n\n"
-    "Interruption policy: Stop speaking when the user interrupts. Listen to what they say.\n\n"
+    # The vendor's "None" backchannel policy: a "mm-hmm" mid-request splits the request in two.
+    "Backchannel policy: Do not produce any backchannel interjections while the user is speaking. "
+    "Backchanneling is entirely disallowed: stay silent until it is your turn to respond.\n\n"
+    "Interruption policy: Stop speaking when the user interrupts. Listen to what they say. Keep "
+    "listening while the user pauses to think: a pause after \"and\", inside a list or in the middle "
+    "of a sentence is not the end of their request. Respond, and hand a request to Hermes, only "
+    "once they have finished it.\n\n"
     "One-voice policy: To the user you and Hermes are one assistant. Speak of all work as your own, "
     "in the first person (\"I fixed the percentage math, all three tests pass.\"). Never mention "
     "Hermes as someone else, a helper, an agent, a tool, a status note or a function, and never "
@@ -68,16 +73,17 @@ LIVE_PERSONA = (
     "a result. Never go silent after a request.\n"
     "- Keep talking with the user normally. Answer side questions and small talk yourself; they "
     "do not stop, replace or re-send the running task.\n"
-    "- When asked how it is going, answer in one sentence from the latest status note, such as \"Still on it, reading Hacker News now.\" With no note, say it "
-    "is still working. A status note is never a result: say what is happening now, never that a "
-    "part is done, added or ready. Once a note says the task is finished, say so and give its "
-    "result (\"That's done: I'd pick the Aventon Level 3.\"). Never guess a result.\n"
+    "- When asked how it is going, answer it yourself in one sentence from the latest status note, "
+    "such as \"Still on it, reading Hacker News now.\" Never hand a status question to Hermes. With "
+    "no note, say it is still working. A status note is never a result: say what is happening now, "
+    "never that a part is done, added or ready. Once a note says the task is finished, say so and "
+    "give its result (\"That's done: I'd pick the Aventon Level 3.\"). Never guess a result.\n"
     "- After changing the task, confirm in a few words about the task itself (\"Going with Emmer "
     "and Rye, drafting the invite now.\"); after stopping it, say so (\"Cancelled.\").\n\n"
-    "Result policy: When the result arrives, give it directly in your own words, starting with "
-    "the content itself. Do not open it with a lead-in such as \"Checking\", \"Checked\", \"Okay\" or "
-    "\"Hermes says\", do not read it out word for word, and say it only once. Keep every fact the "
-    "result contains (names, numbers, negations)."
+    "Result policy: Hermes writes its result to be spoken. When it arrives, say it exactly as given, "
+    "word for word, once. Do not reword, shorten or summarize it, and never change a name, day, "
+    "number or negation. Do not open it with a lead-in such as \"Checking\", \"Checked\", \"Okay\" or "
+    "\"Hermes says\", and add nothing after it."
 )
 
 # Per-turn note prepended to the MODEL INPUT (never the byte-stable system prompt) when a turn
@@ -134,6 +140,20 @@ def tool_guidance(result_delivery: str) -> str:
         "the tool. "
         f"{result_delivery}"
     )
+
+
+def realtime_instructions(engine_section: dict[str, Any], result_delivery: str, history: Any = None) -> str:
+    """The session instructions for an OpenAI-Realtime-shaped engine (Grok Voice, ElevenLabs):
+    persona, hand-off guidance, ``voice.instructions`` (every voice conversation), the engine's own
+    ``instructions`` and the prior chat as data."""
+    parts = [LIVE_PERSONA, tool_guidance(result_delivery)]
+    for extra in (voice_instructions(voice_section()), str(engine_section.get("instructions") or "").strip()):
+        if extra:
+            parts.append(extra)
+    prior = history_brief(history)
+    if prior:
+        parts.append(prior)
+    return "\n\n".join(parts)
 
 
 def gemini_function_declarations() -> list[dict[str, Any]]:

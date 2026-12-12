@@ -1,5 +1,6 @@
 import { capabilityScoped, type OwnerScope, ownerScoped, type ProfileScope, profileScoped } from '@/api/client'
 import { hermesApi } from '@/hermes'
+import { LiveUtteranceHold } from '@/lib/voice-live-utterance-hold'
 
 /**
  * GPT-Live voice chat: the full-duplex voice frontend that DELEGATES to Caravela.
@@ -9,7 +10,7 @@ import { hermesApi } from '@/hermes'
  * the same time over WebRTC and has no tools of its own. Whenever the user
  * asks for real work it emits `session.delegation.created`; the desktop turns
  * that into an ordinary Caravela turn on the open session and streams the reply
- * back with `session.commentary.append`, which the voice paraphrases aloud.
+ * back with `session.commentary.append`, which the voice says aloud.
  * Caravela keeps every capability — model choice, tools, memory, approvals.
  *
  * This module owns the transport only: session creation via the gateway
@@ -20,7 +21,7 @@ import { hermesApi } from '@/hermes'
  */
 
 /** The live (speech-to-speech) engines — `speech/voice/live_engines.py::LIVE_ENGINES`. */
-export const LIVE_ENGINE_MODES = ['gpt-live', 'grok-live', 'gemini-live'] as const
+export const LIVE_ENGINE_MODES = ['gpt-live', 'grok-live', 'gemini-live', 'elevenlabs-live'] as const
 
 export type LiveEngineMode = (typeof LIVE_ENGINE_MODES)[number]
 
@@ -36,6 +37,7 @@ export const LIVE_ENGINE_SIGN_IN: Partial<
 /** The env key each live engine reads: none of them is served by a Nous subscription, so a
  *  missing-key row opens Providers → API keys on that vendor's card. */
 const ENGINE_KEY: Record<LiveEngineMode, string> = {
+  'elevenlabs-live': 'ELEVENLABS_API_KEY',
   'gemini-live': 'GEMINI_API_KEY',
   'gpt-live': 'OPENAI_API_KEY',
   'grok-live': 'XAI_API_KEY'
@@ -51,6 +53,7 @@ export type VoiceChatMode = 'auto' | 'chained' | LiveEngineMode
 
 /** Whose account each live engine runs on (brand names, not translated). */
 export const LIVE_ENGINE_VENDOR: Record<LiveEngineMode, string> = {
+  'elevenlabs-live': 'ElevenLabs',
   'gemini-live': 'Google',
   'gpt-live': 'OpenAI',
   'grok-live': 'xAI'
@@ -139,11 +142,18 @@ export interface LiveTranscriptFragment {
   text: string
   startMs: number
   endMs: number
+  /** A user fragment's utterance (one per thing the user said; GPT-Live numbers them): whoever acts
+   *  on an utterance (a delegation, a card answer, an aside) owns it, and nothing else may. */
+  utterance?: number
 }
 
 export interface VoiceLiveDelegationOptions {
   request?: string
-  action?: 'ask' | 'steer' | 'cancel'
+  /** `aside`: the user spoke during the call and the voice opened no delegation for it (GPT-Live
+   *  keeps a correction to the running task in its transcript); `request` is what they said. */
+  action?: 'aside' | 'ask' | 'cancel' | 'steer'
+  /** The utterance this acts on (`LiveTranscriptFragment.utterance`). */
+  utterance?: number
 }
 
 export interface VoiceLiveTransport {
@@ -462,6 +472,8 @@ export class VoiceLiveSession implements VoiceLiveTransport {
   private lastSpeaking = false
   /** The newest task note, held until the user next speaks (see `think`). */
   private heldNote: null | { delegationId: null | string; text: string } = null
+  /** Utterance tracking and the delegation hold (`voice-live-utterance-hold.ts`). */
+  private readonly utterances: LiveUtteranceHold
   sessionId: null | string = null
   /** The delegation currently being answered by Caravela; late results for an
    *  older id are dropped by the conversation hook. */
@@ -470,6 +482,12 @@ export class VoiceLiveSession implements VoiceLiveTransport {
   constructor(handlers: VoiceLiveHandlers, owner: null | OwnerScope = null) {
     this.handlers = handlers
     this.owner = owner
+    this.utterances = new LiveUtteranceHold({
+      activeDelegationId: () => this.activeDelegationId,
+      contextWindow: () => this.contextWindow(),
+      finalized: () => this.finalized,
+      onDelegation: (id, context, options) => handlers.onDelegation(id, context, options)
+    })
     this.audio = new Audio()
     this.audio.autoplay = true
   }
@@ -660,12 +678,7 @@ export class VoiceLiveSession implements VoiceLiveTransport {
 
       case 'session.input_transcript.delta':
       case 'session.output_transcript.delta': {
-        const fragment: LiveTranscriptFragment = {
-          endMs: event.end_ms ?? 0,
-          speaker: event.type === 'session.input_transcript.delta' ? 'user' : 'assistant',
-          startMs: event.start_ms ?? 0,
-          text: event.delta ?? ''
-        }
+        const fragment = this.transcriptFragment(event)
 
         this.transcript.push(fragment)
 
@@ -677,6 +690,7 @@ export class VoiceLiveSession implements VoiceLiveTransport {
 
         if (fragment.speaker === 'user') {
           this.deliverHeldNote()
+          this.utterances.heardUser(fragment.text)
         }
 
         return
@@ -687,7 +701,7 @@ export class VoiceLiveSession implements VoiceLiveTransport {
 
         if (id) {
           this.activeDelegationId = id
-          this.handlers.onDelegation(id, this.contextWindow())
+          this.utterances.delegationCreated(id)
         }
 
         return
@@ -728,6 +742,18 @@ export class VoiceLiveSession implements VoiceLiveTransport {
     }
   }
 
+  private transcriptFragment(event: LiveServerEvent): LiveTranscriptFragment {
+    const user = event.type === 'session.input_transcript.delta'
+
+    return {
+      endMs: event.end_ms ?? 0,
+      speaker: user ? 'user' : 'assistant',
+      startMs: event.start_ms ?? 0,
+      text: event.delta ?? '',
+      ...(user && { utterance: this.utterances.openUtterance() })
+    }
+  }
+
   /** GPT-Live has no speech-started event: the first input transcript delta is the earliest sign. */
   private deliverHeldNote(): void {
     const note = this.heldNote
@@ -747,7 +773,8 @@ export class VoiceLiveSession implements VoiceLiveTransport {
     })
   }
 
-  /** A result the voice should say aloud (paraphrased). */
+  /** A result the voice should say aloud (GPT-Live is trained to paraphrase it; the persona's
+   *  result policy asks for it as given). */
   speak(delegationId: null | string, content: string): void {
     for (const chunk of chunkForCommentary(content)) {
       this.send({
@@ -821,6 +848,8 @@ export class VoiceLiveSession implements VoiceLiveTransport {
       window.clearTimeout(this.closeTimer)
       this.closeTimer = null
     }
+
+    this.utterances.dispose()
 
     if (this.speakingProbe) {
       window.clearInterval(this.speakingProbe)

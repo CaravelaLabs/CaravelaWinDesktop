@@ -7,17 +7,17 @@ import {
   type LiveAuthFallback,
   type LiveEngineMode,
   type LiveHistoryMessage,
-  type LiveTranscriptFragment,
+  type VoiceLiveDelegationOptions,
   type VoiceLiveHandlers,
   type VoiceLiveTransport,
   wrapUpLine
 } from '@/lib/voice-live'
 import { LIVE_ENGINES } from '@/lib/voice-live-engines'
 import { VoiceFloor } from '@/lib/voice-live-floor'
-import { replySentences, SpokenLedger, unfinishedTail, unheardAnswerContext } from '@/lib/voice-live-reply'
+import { replySentences, SpokenLedger, unheardAnswerContext } from '@/lib/voice-live-reply'
 import { voiceFinishedNote, voiceProgressNote, type VoiceTurnProgress } from '@/lib/voice-progress'
 import { capSpokenReply, cutReplyClosing } from '@/lib/voice-reply-length'
-import { isVoiceStopCommand } from '@/lib/voice-stop-word'
+import { isVoiceStatusQuestion, isVoiceStopCommand } from '@/lib/voice-stop-word'
 import { notify, notifyError } from '@/store/notifications'
 import type { VoicePrompt, VoicePrompts } from '@/store/voice-prompts'
 import type { VoiceSpokenLineSink } from '@/store/voice-spoken-lines'
@@ -25,6 +25,8 @@ import type { VoiceSpokenLineSink } from '@/store/voice-spoken-lines'
 import { useComposerScope } from '../scope'
 
 import { LiveVoiceCaptions } from './live-voice-captions'
+import { LiveVoiceCorrections, type PendingVoiceResponse } from './live-voice-corrections'
+import { delegationPrompt } from './live-voice-prompt'
 import { micError } from './use-mic-recorder'
 import type { ConversationStatus } from './use-voice-conversation'
 
@@ -48,12 +50,6 @@ const PROGRESS_NOTE_HOLD_MS = 2_500
 const FINISHED_NOTE_HOLD_MS = 2_000
 const FINISHED_NOTE_POLL_MS = 300
 
-interface PendingVoiceResponse {
-  id: string
-  pending: boolean
-  text: string
-}
-
 interface VoiceLiveConversationOptions {
   busy: boolean
   enabled: boolean
@@ -61,6 +57,9 @@ interface VoiceLiveConversationOptions {
   mode?: LiveEngineMode
   /** Redirect the Caravela turn already running (`session.redirect`); false when refused. */
   onSteer?: (text: string) => Promise<boolean> | boolean
+  /** Hand the running turn what the user said that the voice did not hand off (`session.steer`, a
+   *  hidden note: Caravela applies it if it changes the task); false when the turn could not take it. */
+  onAside?: (text: string) => Promise<boolean> | boolean
   onFatalError?: () => void
   /** The session for `mode` would not start (not a microphone error). Return true when the caller
    *  moved the conversation to another engine (or reported the failure itself): the hook then
@@ -68,6 +67,8 @@ interface VoiceLiveConversationOptions {
   onStartFailed?: (error: unknown, mode: LiveEngineMode) => boolean
   /** The call started on the API key because the subscription refused it or ran out. */
   onAuthFallback?: (fallback: LiveAuthFallback, mode: LiveEngineMode) => void
+  /** Start a new call after the service ended this one (the end notice's "Call again"). */
+  onReconnect?: () => void
   /** Interrupt the in-flight Caravela turn (Stop-button seam). Fired when a new
    *  delegation supersedes one still running. */
   onInterrupt?: () => Promise<void> | void
@@ -90,78 +91,37 @@ interface VoiceLiveConversationOptions {
   beforeMicOpen?: () => Promise<void> | void
 }
 
-const BACKCHANNEL_MAX_WORDS = 3
+/** How many recent utterances' owners are remembered (claims for one arrive within seconds). */
+const UTTERANCES_KEPT = 8
 /** How many recent texts handed to the voice are kept to tell its own words from them. */
 const SHOWN_TEXTS_KEPT = 12
 
-/** A short acknowledgement the voice model makes while the user is still talking. */
-function isBackchannel(text: string): boolean {
-  return text.split(' ').filter(Boolean).length <= BACKCHANNEL_MAX_WORDS
+/** Our own machine reasons a live call can end with, each with i18n copy. */
+const LIVE_ENDED_COPY: Record<string, 'liveEndedClosed' | 'liveEndedConnectionLost' | 'liveEndedSessionLimit'> = {
+  '': 'liveEndedClosed',
+  closed: 'liveEndedClosed',
+  connection_lost: 'liveEndedConnectionLost',
+  session_limit: 'liveEndedSessionLimit'
 }
 
-/** Turn transcript fragments into the Caravela turn: `prompt` is what the user
- *  last said (the persisted user row), `context` the recent spoken exchange
- *  that rides the model input only (see speech/voice/live.py). */
-export function delegationPrompt(context: LiveTranscriptFragment[]): { context: string; prompt: string } {
-  const turns: Array<{ speaker: 'assistant' | 'user'; text: string }> = []
-
-  for (const fragment of context) {
-    const last = turns.at(-1)
-
-    if (last && last.speaker === fragment.speaker) {
-      last.text += fragment.text
-    } else {
-      turns.push({ speaker: fragment.speaker, text: fragment.text })
-    }
-  }
-
-  // The request is every user turn since the assistant last said something substantive: a long
-  // spoken list is split by backchannels ("Mm-hmm.", "Okay.") and taking only the final user turn
-  // dropped its beginning.
-  const requestParts: string[] = []
-
-  for (let i = turns.length - 1; i >= 0; i--) {
-    const turn = turns[i]
-    const text = turn.text.replace(/\s+/g, ' ').trim()
-
-    if (turn.speaker === 'user') {
-      if (text) {
-        requestParts.unshift(text)
-      }
-    } else if (requestParts.length && !isBackchannel(text)) {
-      break
-    }
-  }
-
-  const prompt = requestParts.join(' ')
-
-  const transcript = turns
-    .map(turn => `${turn.speaker === 'user' ? 'User' : 'Voice assistant'}: ${turn.text.replace(/\s+/g, ' ').trim()}`)
-    .filter(line => !line.endsWith(': '))
-    .join('\n')
-
-  return { context: transcript, prompt: prompt || transcript.slice(-400) }
-}
+/** Ends the service caused, after which "Call again" starts a fresh call. */
+export const RECONNECTABLE_LIVE_ENDS = new Set(['closed', 'connection_lost', 'session_limit'])
 
 /**
- * Body of the session-end toast. `connection_lost` and `closed` are our own
- * machine reasons (`lib/voice-live.ts`) and get i18n copy; so does a blank
- * reason, which has no wording of its own. Any other reason is server-sent and
- * unbounded, so it passes through verbatim (issue #111987 — no redaction claim
- * for vendor strings).
+ * Body of the session-end toast. `connection_lost`, `closed` and `session_limit`
+ * are our own machine reasons (`lib/voice-live.ts`, `lib/realtime-socket-live.ts`)
+ * and get i18n copy; so does a blank reason, which has no wording of its own. Any
+ * other reason is server-sent and unbounded, so it passes through verbatim
+ * (issue #111987 — no redaction claim for vendor strings).
  */
 export function liveEndedMessage(
   reason: string,
   usageSeconds: null | number,
-  copy: { liveEndedClosed: string; liveEndedConnectionLost: string }
+  copy: { liveEndedClosed: string; liveEndedConnectionLost: string; liveEndedSessionLimit: string }
 ): string {
-  let text = reason?.trim() ?? ''
-
-  if (text === 'connection_lost') {
-    text = copy.liveEndedConnectionLost
-  } else if (text === 'closed' || !text) {
-    text = copy.liveEndedClosed
-  }
+  const raw = reason?.trim() ?? ''
+  const key = LIVE_ENDED_COPY[raw]
+  const text = key ? copy[key] : raw
 
   return usageSeconds != null ? `${text} (${Math.round(usageSeconds)}s)` : text
 }
@@ -183,6 +143,8 @@ export function useVoiceLiveConversation({
   mode = 'gpt-live',
   onAuthFallback,
   onFatalError,
+  onAside,
+  onReconnect,
   onInterrupt,
   onStartFailed,
   onSteer,
@@ -235,12 +197,20 @@ export function useVoiceLiveConversation({
   const speakingRef = useRef(false)
   const userUtteranceRef = useRef('')
   const utteranceTimerRef = useRef<null | number>(null)
+  // The utterance the user is on (the transport's number, else counted here), and what each recent
+  // one went to: an utterance has ONE owner. The first claim (a delegation for it, the card it
+  // answers, the aside it becomes) decides, and every later claim reads that decision, even one
+  // made while the first is still awaiting the card's answer.
+  const utteranceIdRef = useRef(0)
+  const utteranceOwnersRef = useRef(new Map<number, null | Promise<boolean>>())
   const stopTimerRef = useRef<null | number>(null)
   const delegationRef = useRef<null | string>(null)
   // The sentences of this delegation's reply already handed to the voice (lib/voice-live-reply.ts).
   const ledgerRef = useRef<null | SpokenLedger>(null)
   ledgerRef.current ??= new SpokenLedger()
   const ledger = ledgerRef.current
+  // Steer cuts and the asides the voice kept to itself (live-voice-corrections.ts).
+  const [corrections] = useState(() => new LiveVoiceCorrections())
   // Submitted while the superseded turn still ran: its busy is not this request's.
   const awaitingFreshTurnRef = useRef(false)
   // How long idle must hold before the turn counts as over (longer right after a steer).
@@ -248,6 +218,8 @@ export function useVoiceLiveConversation({
   // The newest status note for this delegation, and the one the voice was last given.
   const progressNoteRef = useRef<null | string>(null)
   const sentNoteRef = useRef<null | string>(null)
+  // The delegation whose turn the voice was told is finished, as soon as its answer was complete.
+  const doneNotedRef = useRef<null | string>(null)
   // Who is speaking (lib/voice-live-floor.ts), and when the voice last gave unprompted progress.
   // A fresh floor per call: a call that ended mid-utterance must not leave the next one "talking"
   // (GPT-Live has no VAD event to clear it), or no result would ever be spoken.
@@ -255,6 +227,8 @@ export function useVoiceLiveConversation({
   const floorRef = useRef(initialFloor)
   // Bumped by every delegation: a steer refused after a newer request or a cancel must not resubmit.
   const delegationGenRef = useRef(0)
+  // This call has handed Caravela a task: a status question is about it.
+  const taskInCallRef = useRef(false)
   const lastProgressAtRef = useRef(0)
   // Caravela' reply is playing: later sentences follow it without waiting for silence, until the
   // user speaks over it (then the voice answers them first, and the rest waits for quiet).
@@ -346,8 +320,10 @@ export function useVoiceLiveConversation({
     turnProgress,
     voicePrompts,
     beforeMicOpen,
+    onAside,
     onFatalError,
     onAuthFallback,
+    onReconnect,
     onInterrupt,
     onStartFailed,
     onSteer,
@@ -363,8 +339,10 @@ export function useVoiceLiveConversation({
     turnProgress,
     voicePrompts,
     beforeMicOpen,
+    onAside,
     onFatalError,
     onAuthFallback,
+    onReconnect,
     onInterrupt,
     onStartFailed,
     onSteer,
@@ -426,14 +404,37 @@ export function useVoiceLiveConversation({
   /** The sentences of a FINISHED answer the voice never got to say (it waited for quiet). A running
    *  turn's partial answer is not a result and does not count. */
   const unheardFinishedAnswer = useCallback((): string[] => {
-    const response = latest.current.pendingResponse()
+    const response = corrections.speakable(latest.current.pendingResponse())
 
     if (!response || response.pending || busyRef.current) {
       return []
     }
 
     return ledger.unsaid(replySentences(response.text, { final: true, sealed: true }))
-  }, [ledger])
+  }, [corrections, ledger])
+
+  /** Claim utterance `id`: whether its words answered the card asked aloud (null: no card was
+   *  pending when it was first claimed). Decided once per utterance (see utteranceOwnersRef). */
+  const claimUtterance = useCallback(
+    (id: number, text: string): null | Promise<boolean> => {
+      const owners = utteranceOwnersRef.current
+
+      if (!owners.has(id)) {
+        owners.set(id, answerAskedPrompt(text))
+
+        for (const old of owners.keys()) {
+          if (owners.size <= UTTERANCES_KEPT) {
+            break
+          }
+
+          owners.delete(old)
+        }
+      }
+
+      return owners.get(id) ?? null
+    },
+    [answerAskedPrompt]
+  )
 
   const refreshStatus = useCallback(() => {
     if (!sessionRef.current) {
@@ -497,6 +498,90 @@ export function useVoiceLiveConversation({
 
     const floor = new VoiceFloor()
     floorRef.current = floor
+    taskInCallRef.current = false
+
+    /** Redirect the running turn. The redirect restarts it (a longer quiet spell before it counts as
+     *  over). Its correction row goes into the chat as it is sent (flagged spoken), and only what
+     *  follows that row is spoken (live-voice-corrections.ts::afterLastCorrection). */
+    const redirectRunningTurn = (
+      steer: (text: string) => Promise<boolean> | boolean,
+      prompt: string,
+      generation: number,
+      submit: () => void
+    ) => {
+      idleHoldMsRef.current = STEER_SETTLE_MS
+      ledger.clear()
+      void Promise.resolve(steer(prompt))
+        .catch(() => false)
+        .then(accepted => {
+          if (delegationGenRef.current === generation && !accepted && sessionRef.current === session) {
+            submit()
+          }
+        })
+    }
+
+    /** A steer redirects the turn already running (its reply keeps streaming into this call); an
+     *  aside joins it as a note. With nothing running, or when the turn refuses, either is a fresh
+     *  request. */
+    const joinRunningTurn = (
+      action: VoiceLiveDelegationOptions['action'],
+      prompt: string,
+      generation: number,
+      submit: () => void
+    ) => {
+      const steer = latest.current.onSteer
+      const note = latest.current.onAside
+
+      if (action === 'steer' && busyRef.current && steer) {
+        redirectRunningTurn(steer, prompt, generation, submit)
+      } else if (action === 'aside' && busyRef.current && delegationRef.current && note) {
+        noteRunningTurn(note, prompt, generation, submit)
+      } else {
+        submit()
+      }
+    }
+
+    /** Words the voice kept to itself join the running turn as a note; refused, a fresh request. */
+    const noteRunningTurn = (
+      note: (text: string) => Promise<boolean> | boolean,
+      prompt: string,
+      generation: number,
+      submit: () => void
+    ) => {
+      idleHoldMsRef.current = STEER_SETTLE_MS
+      void Promise.resolve(note(prompt))
+        .catch(() => false)
+        .then(accepted => {
+          if (!accepted && sessionRef.current === session && delegationGenRef.current === generation) {
+            submit()
+          }
+        })
+    }
+
+    const asideView = {
+      contextWindow: () => session.contextWindow(),
+      generation: () => delegationGenRef.current,
+      live: () => sessionRef.current === session,
+      quietFor: (now: number) => floor.quietFor(now),
+      speaking: () => speakingRef.current,
+      taskOpen: () => delegationRef.current !== null
+    }
+
+    /** Words the voice did not hand off (GPT-Live keeps a correction to the task in its own
+     *  transcript): never ones that answered the card, and they concern the task only while it is
+     *  open, or when they broke into its result. */
+    const asideForTask = async (utterance: number, request: string) => {
+      const answeredCard = claimUtterance(utterance, request)
+
+      return !(answeredCard && (await answeredCard)) && corrections.concernsTask(request, asideView)
+    }
+
+    /** A status question about this call's task ("how far along are you?") is the voice's to answer
+     *  from the task's state, never a Caravela turn: one would interrupt the task, or answer it a second
+     *  time once it is done. An answer that finished while the user asked is still said, once, when
+     *  they stop (the reply drive). */
+    const asksStatus = (prompt: string, action: VoiceLiveDelegationOptions['action']) =>
+      action !== 'cancel' && taskInCallRef.current && isVoiceStatusQuestion(prompt)
 
     const handlers: VoiceLiveHandlers = {
       onAuthFallback: fallback => latest.current.onAuthFallback?.(fallback, modeRef.current),
@@ -515,6 +600,16 @@ export function useVoiceLiveConversation({
         resultFlowingRef.current = false
         sendFinishedNote()
 
+        // A new utterance (the transport numbers them; a delegation closes one) starts its own settle.
+        const utterance =
+          fragment.utterance ?? (userUtteranceRef.current ? utteranceIdRef.current : utteranceIdRef.current + 1)
+
+        if (utterance !== utteranceIdRef.current) {
+          userUtteranceRef.current = ''
+        }
+
+        utteranceIdRef.current = utterance
+        corrections.userHeard(Boolean(userUtteranceRef.current), Date.now())
         userUtteranceRef.current += fragment.text
 
         // More words after a bare stop phrase: it was an interruption.
@@ -531,7 +626,7 @@ export function useVoiceLiveConversation({
           utteranceTimerRef.current = null
           const utterance = userUtteranceRef.current
           userUtteranceRef.current = ''
-          void answerAskedPrompt(utterance)
+          void claimUtterance(utteranceIdRef.current, utterance)
 
           if (sessionRef.current === session && isVoiceStopCommand(utterance)) {
             stopTimerRef.current = window.setTimeout(() => {
@@ -556,7 +651,12 @@ export function useVoiceLiveConversation({
         setStatus('idle')
 
         if (reason !== 'close_requested') {
+          const reconnect = latest.current.onReconnect
+
           notify({
+            ...(reconnect && RECONNECTABLE_LIVE_ENDS.has(reason)
+              ? { action: { label: voiceCopy.liveCallAgain, onClick: reconnect } }
+              : {}),
             kind: 'warning',
             message: liveEndedMessage(reason, usageSeconds, voiceCopy),
             title: voiceCopy.liveEnded
@@ -566,6 +666,19 @@ export function useVoiceLiveConversation({
       },
       onDelegation: async (delegationId, context, options) => {
         if (sessionRef.current !== session) {
+          return
+        }
+
+        const utterance = options?.utterance ?? utteranceIdRef.current
+        const heard = delegationPrompt(context)
+        const heardPrompt = options?.request?.trim() || heard.prompt
+
+        const ignored =
+          options?.action === 'aside'
+            ? !(await asideForTask(utterance, options.request ?? ''))
+            : asksStatus(heardPrompt, options?.action)
+
+        if (ignored) {
           return
         }
 
@@ -585,11 +698,9 @@ export function useVoiceLiveConversation({
 
         // What the user just said became a Caravela request: its prompt row shows it.
         spokenLines.delegated()
-        const heard = delegationPrompt(context)
-        const heardPrompt = options?.request?.trim() || heard.prompt
 
         // "The second one." / "Yes, go ahead." answers the card the turn is blocked on, not a new task.
-        const answering = answerAskedPrompt(heard.prompt || heardPrompt)
+        const answering = claimUtterance(utterance, heard.prompt || heardPrompt)
 
         if (answering && (await answering)) {
           return
@@ -631,6 +742,7 @@ export function useVoiceLiveConversation({
           const turnContext = unheard.length ? `${voiceContext}\n${unheardAnswerContext(unheard)}` : voiceContext
 
           setDelegation(delegationId)
+          taskInCallRef.current = true
           ledger.clear()
           progressNoteRef.current = null
           sentNoteRef.current = null
@@ -652,28 +764,7 @@ export function useVoiceLiveConversation({
           })
         }
 
-        // A steer redirects the turn already running (its reply keeps streaming
-        // into this call); with nothing running, or when the gateway refuses,
-        // it is a fresh request.
-        const onSteer = latest.current.onSteer
-
-        if (options?.action === 'steer' && busyRef.current && onSteer) {
-          // The redirect restarts the turn: a longer quiet spell before it counts as over.
-          idleHoldMsRef.current = STEER_SETTLE_MS
-          // It also cuts the answer mid-sentence: that fragment is never spoken.
-          ledger.mark(unfinishedTail(latest.current.pendingResponse()?.text ?? ''))
-          void Promise.resolve(onSteer(prompt))
-            .catch(() => false)
-            .then(accepted => {
-              if (!accepted && sessionRef.current === session && delegationGenRef.current === generation) {
-                submit()
-              }
-            })
-
-          return
-        }
-
-        submit()
+        joinRunningTurn(options?.action, prompt, generation, submit)
       },
       onError: (message, fatal) => {
         notify({ kind: fatal ? 'error' : 'warning', message, title: voiceCopy.liveError })
@@ -689,6 +780,8 @@ export function useVoiceLiveConversation({
       onSpeakingChange: speaking => {
         floor.mouthSpeakingChange(speaking, Date.now())
         speakingRef.current = speaking
+
+        corrections.voiceSpeaking(speaking, Date.now())
         levelStore.set(speaking ? 0.6 : 0)
         refreshStatus()
       }
@@ -737,7 +830,8 @@ export function useVoiceLiveConversation({
       latest.current.onFatalError?.()
     }
   }, [
-    answerAskedPrompt,
+    claimUtterance,
+    corrections,
     end,
     ledger,
     levelStore,
@@ -813,6 +907,13 @@ export function useVoiceLiveConversation({
       turnObservedRef.current = true
 
       const final = !response.pending && !busyRef.current
+
+      // The voice may be asked how it is going before it says the answer: from now on it is done.
+      if (final && doneNotedRef.current !== delegationId) {
+        doneNotedRef.current = delegationId
+        session.think(delegationId, voiceFinishedNote(response.text, false))
+      }
+
       // A long answer: its start is spoken, the rest stays in the chat (closed by wrapUp below).
       const capped = capSpokenReply(response.text, { streaming: !final })
       const unsaid = ledger.unsaid(
@@ -826,6 +927,7 @@ export function useVoiceLiveConversation({
         sayShown(session, delegationId, unsaid.join(' '))
         ledger.mark(unsaid)
         resultFlowingRef.current = true
+        corrections.resultHandedOff()
       }
 
       // Settled only once the turn has stayed over AND every sentence has been handed over.
@@ -854,10 +956,16 @@ export function useVoiceLiveConversation({
       }
 
       trackBusy()
-      sendProgressNote()
 
-      const response = latest.current.pendingResponse()
       const now = Date.now()
+
+      const response = corrections.speakable(latest.current.pendingResponse())
+
+      // A complete answer has its finished note (driveReply): a running note sent now would replace it.
+      if (!response || response.pending || busyRef.current) {
+        sendProgressNote()
+      }
+
       speakWhileWaiting(now, Boolean(response))
 
       // Idle must hold for a moment before the turn counts as over: the first submit in a new chat
@@ -896,6 +1004,7 @@ export function useVoiceLiveConversation({
   }, [
     activeDelegation,
     busy,
+    corrections,
     ledger,
     refreshStatus,
     sayShown,

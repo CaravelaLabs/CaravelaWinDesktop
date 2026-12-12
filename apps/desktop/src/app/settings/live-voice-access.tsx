@@ -38,7 +38,12 @@ export function nextLiveCredential(
 }
 
 /** Whose API key each engine reads, as the Keys page names it. */
-const KEY_NAME: Record<LiveEngineMode, string> = { 'gemini-live': 'Gemini', 'gpt-live': 'OpenAI', 'grok-live': 'xAI' }
+const KEY_NAME: Record<LiveEngineMode, string> = {
+  'elevenlabs-live': 'ElevenLabs',
+  'gemini-live': 'Gemini',
+  'gpt-live': 'OpenAI',
+  'grok-live': 'xAI'
+}
 
 interface LiveVoiceAccessProps {
   /** The page's draft value of each engine's `voice.<engine>.auth`. */
@@ -162,7 +167,7 @@ function EngineAccessRow({ authFor, held, keysEditable, mode, onAuthChange, scop
             ? held.subscription
               ? c.voiceAccessSignedIn(signIn.account)
               : c.voiceAccessNotSignedIn(signIn.account)
-            : c.voiceAccessNoSubscription}
+            : c.voiceAccessNoSubscription(engineShortName(c, mode), vendor)}
         </span>
         {signIn && !held.subscription ? (
           <Button onClick={() => signInForLiveEngine(signIn.provider, scope)} size="sm" variant="outline">

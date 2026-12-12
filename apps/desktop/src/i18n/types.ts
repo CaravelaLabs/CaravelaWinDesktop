@@ -508,6 +508,14 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
     voice: {
       configureSpeechToText: string
       couldNotStartSession: string
+      /** Auto's engine refused to start; the call moved to `next`. */
+      autoFallback: (engine: string, vendor: string, next: string) => string
+      /** A live call moved off the subscription onto the API key. */
+      authFallbackQuota: (engine: string, account: string, vendor: string) => string
+      authFallbackRefused: (engine: string, account: string, vendor: string) => string
+      /** A chosen engine's subscription call was refused and nothing took over. */
+      subscriptionRefused: (engine: string, account: string, vendor: string, hasKey: boolean) => string
+      useApiKey: (vendor: string) => string
       microphoneAccessDenied: string
       microphoneConstraintsUnsupported: string
       microphoneFailed: string
@@ -519,6 +527,27 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       noMicrophone: string
       noSpeechDetected: string
       playbackFailed: string
+      ackCode: string
+      ackDefault: string
+      /** Said when words spoken mid-task join the running turn. */
+      ackSteer: string
+      ackWeb: string
+      promptApproval: (what: string) => string
+      promptChoices: (list: string) => string
+      fullAnswerInChat: string
+      /** Progress lines: plain words for where the task is, never a tool's name. Each kind has a
+       *  second line (`…Later`) for the next one, so the same words never come twice in a row. */
+      progressCode: string
+      progressCodeLater: string
+      progressDefault: string
+      progressDefaultLater: string
+      progressRead: string
+      progressReadLater: string
+      progressSearch: string
+      progressSearchLater: string
+      speechFailed: (provider: string) => string
+      speechKeyRejected: (provider: string) => string
+      speechProviderUnknown: string
       recordingFailed: string
       sayStopToEnd: (phrase: string) => string
       transcriptionFailed: string
@@ -3124,9 +3153,38 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
     voiceEngineChained: string
     voiceEngineLive: string
     voiceEngineLiveNeedsKey: string
+    voiceEngineGeminiLive: string
+    voiceEngineGeminiLiveNeedsKey: string
+    /** Under the missing-key rows: live engines are the vendor's, not a Nous subscription's. */
+    voiceEngineNotInNous: string
+    /** Live voice accounts panel (Settings → Voice): subscription sign-in vs API key per engine. */
+    voiceAccessDescription: string
+    voiceAccessUse: (engine: string) => string
+    voiceAccessAuto: string
+    voiceAccessSubscriptionOnly: string
+    voiceAccessApiKeyOnly: (vendor: string) => string
+    voiceAccessSignedIn: (account: string) => string
+    voiceAccessNotSignedIn: (account: string) => string
+    voiceAccessNoSubscription: string
+    voiceAccessKeyAdded: (vendor: string) => string
+    voiceAccessKeyMissing: (vendor: string) => string
+    voiceAccessAddKey: string
+    /** `fallsBack`: an API key will take over when the plan refuses or runs out. */
+    voiceAccessNextSubscription: (account: string, fallsBack: boolean) => string
+    voiceAccessNextApiKey: (vendor: string) => string
+    voiceAccessNextNone: string
+    /** The profile holds the other credential, but the choice excludes it. */
+    voiceAccessNextPinned: string
     voiceEngineChangeFailed: string
     voiceEngineChainedShort: string
     voiceEngineLiveShort: string
+    voiceEngineGeminiLiveShort: string
+    voiceEngineAuto: string
+    voiceEngineAutoPicked: (engine: string) => string
+    voiceEngineGrokLive: string
+    voiceEngineGrokLiveNeedsKey: string
+    voiceEngineGrokLiveShort: string
+    voiceEngineSignIn: (account: string) => string
     voiceDictation: string
     speakReplies: string
     stopSpeakingReplies: string
@@ -3217,6 +3275,7 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
     subagent: string
     goalActive: string
     goalBlocked: string
+    goalNeedsYou: string
     goalDone: string
     goalPaused: string
     goalWaiting: string
@@ -3684,6 +3743,8 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
     customModel: string
     addCustomModelAction: string
     customModelPlaceholder: string
+    /** A search with no match offered as a custom model id on one provider. */
+    customModelUse: (model: string, provider: string) => string
     today: string
     week: string
     month: string
@@ -4167,6 +4228,7 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       worked: string
       workedFor: (duration: string) => string
       turnDuration: (duration: string) => string
+      reviewGroup: (count: number) => string
       today: (time: string) => string
       yesterday: (time: string) => string
       copy: string
@@ -4279,6 +4341,10 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       filesChanged: (count: number) => string
       reviewChanges: string
       readAloudFailed: string
+      /** Caption group of lines Voice Chat said that are not the answer. */
+      saidAloud: string
+      /** Lead of a caption row with words the user said to a live voice that answered them itself. */
+      youSaid: string
       preparingAudio: string
       stopReading: string
       readAloud: string
@@ -4496,6 +4562,9 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
     sessionBusy: string
     branchStopCurrent: string
     branchNoText: string
+    branchHistoryMissing: string
+    branchHistoryTooLarge: string
+    branchHistoryUnreadable: string
     branchTitle: (n: number) => string
     branchFailed: string
     deleteFailed: string

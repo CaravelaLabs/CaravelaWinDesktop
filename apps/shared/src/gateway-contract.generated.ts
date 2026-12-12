@@ -857,6 +857,7 @@ export interface SharedMetricsDesktopConnectionSwitch {
 }
 export interface ModelOptionsParams {
   profile?: string | null
+  picker_usage?: boolean
   session_id?: string | null
   explicit_only?: boolean
   include_unconfigured?: boolean
@@ -929,6 +930,15 @@ export interface ProviderLimit {
 export interface ProviderUsage {
   windows?: ProviderUsageWindow[]
   accounts?: ProviderUsageAccount[] | null
+  on_demand?: boolean | null
+  unavailable?: boolean | null
+  model_shares?: ProviderUsageShare[] | null
+  display_mode?: 'low_only' | 'persistent' | null
+  precision?: number | null
+  warn_used_percent?: number | null
+  danger_used_percent?: number | null
+  show_unavailable?: boolean | null
+  summary_label?: string | null
 }
 /** One subscription usage window (``agent/account_usage.py::AccountUsageWindow``): e.g. the 5-hour session or the weekly cap, with how much of it is spent and when it rolls over (ISO). ``scope``: ``account`` — exhausting the window exhausts the whole login (Codex session/weekly, so a limited account's resets_at must wait for it); ``model`` — the window caps only one model family (Anthropic Opus/Sonnet weekly) and can never imply the account itself is out of quota. */
 export interface ProviderUsageWindow {
@@ -944,6 +954,11 @@ export interface ProviderUsageAccount {
   windows?: ProviderUsageWindow[]
   state: 'ready' | 'limited' | 'unknown' | 'unavailable'
   resets_at?: string | null
+}
+/** One model's share of the usage so far: a proportion of one allowance, not a per-model cap. */
+export interface ProviderUsageShare {
+  model_id: string
+  percent: number
 }
 export interface ImageGenerateParams {
   prompt?: string | null
@@ -3344,7 +3359,7 @@ export interface WakeStatusParams {
   client_capture?: boolean | null
   profile?: string | null
 }
-/** ``enabled`` is config truth; ``listening`` is this caller's armed detector; ``audio_silent`` means armed but deaf (see ``hint``). */
+/** ``enabled`` is config truth; ``listening`` is this caller's armed detector; ``audio_silent`` means armed but deaf (see ``hint``); ``engine_error`` is the armed engine's current failure. */
 export interface WakeStatusResult {
   listening: boolean
   owned_by_caller: boolean
@@ -3357,6 +3372,7 @@ export interface WakeStatusResult {
   hint: string
   enabled: boolean
   audio_silent: boolean
+  engine_error?: string
   capture: string
   local_input_available: boolean
   sample_rate: number

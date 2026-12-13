@@ -8,7 +8,7 @@ import { openTalkOverTap, TalkOverHold, type TalkOverTap } from '@/lib/voice-tal
  * GPT-Live voice chat: the full-duplex voice frontend that DELEGATES to Caravela.
  *
  * `voice.voice_chat_mode: gpt-live` swaps the chained mic → STT → turn → TTS
- * loop for one OpenAI voice model (`gpt-live-1`) that listens and speaks at
+ * loop for one OpenAI voice model (`gpt-live-1.1`) that listens and speaks at
  * the same time over WebRTC and has no tools of its own. Whenever the user
  * asks for real work it emits `session.delegation.created`; the desktop turns
  * that into an ordinary Caravela turn on the open session and streams the reply
@@ -528,6 +528,7 @@ export class VoiceLiveSession implements VoiceLiveTransport {
     this.utterances = new LiveUtteranceHold({
       activeDelegationId: () => this.activeDelegationId,
       contextWindow: () => this.contextWindow(),
+      delegationRecovered: id => this.delegationOpened(id),
       finalized: () => this.finalized,
       onDelegation: (id, context, options) => handlers.onDelegation(id, context, options)
     })
@@ -751,9 +752,8 @@ export class VoiceLiveSession implements VoiceLiveTransport {
       case 'session.delegation.created': {
         const id = event.delegation?.id
 
-        if (id) {
-          this.activeDelegationId = id
-          this.commentary.keepOnly(id)
+        if (id && !this.utterances.joinsRecovery(id)) {
+          this.delegationOpened(id)
           this.utterances.delegationCreated(id)
         }
 
@@ -781,6 +781,11 @@ export class VoiceLiveSession implements VoiceLiveTransport {
       default:
         return
     }
+  }
+
+  private delegationOpened(id: string): void {
+    this.activeDelegationId = id
+    this.commentary.keepOnly(id)
   }
 
   private handleTranscript(event: LiveServerEvent): void {
@@ -816,6 +821,8 @@ export class VoiceLiveSession implements VoiceLiveTransport {
     if (fragment.speaker === 'user') {
       this.deliverHeldNote()
       this.utterances.heardUser(fragment.text)
+    } else if (said && !fragment.relayed) {
+      this.utterances.heardVoice(fragment.text)
     }
   }
 
@@ -856,7 +863,7 @@ export class VoiceLiveSession implements VoiceLiveTransport {
   private appendThinking(delegationId: null | string, text: string): void {
     this.send({
       content: text,
-      delegation_id: delegationId,
+      delegation_id: this.utterances.wireId(delegationId),
       event_id: this.nextEventId('think'),
       type: 'session.thinking.append'
     })
@@ -888,7 +895,7 @@ export class VoiceLiveSession implements VoiceLiveTransport {
     for (const chunk of chunkForCommentary(content)) {
       this.send({
         content: chunk,
-        delegation_id: delegationId,
+        delegation_id: this.utterances.wireId(delegationId),
         event_id: this.nextEventId('say'),
         type: 'session.commentary.append'
       })
@@ -941,6 +948,8 @@ export class VoiceLiveSession implements VoiceLiveTransport {
     }
 
     this.commentary.dispose()
+    // Nothing is handed to Caravela from a call that is hanging up (a recovery due inside the close).
+    this.utterances.dispose()
 
     if (!this.send({ type: 'session.close' })) {
       this.finish('close_requested', null)

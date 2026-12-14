@@ -195,6 +195,7 @@ export const arSettings = {
       saving: 'جارٍ الحفظ…',
       updated: 'تم تحديث العنصر المحفوظ',
       keepSecretPlaceholder: 'اتركه فارغاً للإبقاء عليه',
+      editOutdated: 'تغيّر هذا العنصر. أغلقه ثم افتحه مجددًا لتعديل أحدث إصدار.',
       editUnsupported:
         'لا يمكن لهذا الإصدار من Caravela تعديل العناصر المحفوظة بعد. حدّث Caravela، أو احذف هذا العنصر ثم أضفه من جديد.',
       otpField: 'مفتاح المصادقة',

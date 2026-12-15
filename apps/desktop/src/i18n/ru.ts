@@ -3730,6 +3730,16 @@ export const ruOverrides = {
       contextUsage: 'Использование контекста',
       compressions: count => `Сжатий: ${count}`,
       contextUsagePanel: {
+        allowance: {
+          failed: when => `Не удалось обновить расход (следующая попытка ${when})`,
+          freshChat: 'Общий для всех чатов этого тарифа. Новый чат освобождает контекст, а не лимит.',
+          lastRead: ago => `Последнее чтение ${ago}, не в реальном времени.`,
+          resetsIn: when => `сброс через ${when}`,
+          throttled: when => `Запросы расхода ограничены (следующая попытка ${when})`,
+          title: 'Лимит тарифа',
+          unavailable: 'Данные об использовании сейчас недоступны',
+          used: percent => `использовано ${percent}`
+        },
         categories: {
           conversation: 'Диалог',
           mcp: 'MCP',
@@ -3846,9 +3856,9 @@ export const ruOverrides = {
     binaryTitle: 'Похоже на бинарный файл',
     binaryBody: label => `Предпросмотр ${label} может показать нечитаемый текст.`,
     largeTitle: 'Этот файл большой',
-    largeBody: (label, size) => `${label} — ${size}. Caravela покажет только первые 512 КБ.`,
+    largeBody: (label, size) => `${label} — ${size}. Загрузка больших файлов может занять некоторое время.`,
     previewAnyway: 'Предпросмотр всё равно',
-    truncated: 'Показаны первые 512 КБ.',
+    truncated: 'Предпросмотр обрезан по лимиту размера.',
     noInlineTitle: 'Нет inline-предпросмотра',
     noInlineBody: mimeType => `${mimeType || 'Этот тип файла'} всё равно можно прикрепить как контекст.`,
     edit: 'Изменить',

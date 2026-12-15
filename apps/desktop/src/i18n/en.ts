@@ -4579,6 +4579,16 @@ export const en: Translations = {
         toggle: 'System resources'
       },
       contextUsagePanel: {
+        allowance: {
+          failed: when => `Usage could not be refreshed (next try ${when})`,
+          freshChat: 'Every chat on this plan shares it. A new chat frees context, not allowance.',
+          lastRead: ago => `Last read ${ago}, not live.`,
+          resetsIn: when => `resets in ${when}`,
+          throttled: when => `Usage reads are rate limited (next try ${when})`,
+          title: 'Plan allowance',
+          unavailable: 'Usage is not available right now',
+          used: percent => `${percent} used`
+        },
         categories: {
           conversation: 'Conversation',
           mcp: 'MCP',
@@ -4706,9 +4716,9 @@ export const en: Translations = {
     binaryTitle: 'This looks like a binary file',
     binaryBody: label => `Previewing ${label} may show unreadable text.`,
     largeTitle: 'This file is large',
-    largeBody: (label, size) => `${label} is ${size}. Caravela will only show the first 512 KB.`,
+    largeBody: (label, size) => `${label} is ${size}. Large files may take a moment to load.`,
     previewAnyway: 'Preview anyway',
-    truncated: 'Showing first 512 KB.',
+    truncated: 'Preview truncated at the size limit.',
     noInlineTitle: 'No inline preview',
     noInlineBody: mimeType => `${mimeType || 'This file type'} can still be attached as context.`,
     edit: 'Edit',

@@ -191,7 +191,13 @@ export const ruOverrides = {
           ? 'Сервер вернул ошибку. Попробуйте ещё раз.'
           : `Сервер вернул ошибку (${status}). Попробуйте ещё раз.`,
       openaiRejectedApiKey: 'OpenAI отклонил API-ключ.',
-      openaiTtsNeedsKey: 'Для TTS OpenAI нужен VOICE_TOOLS_OPENAI_KEY или OPENAI_API_KEY.'
+      openaiTtsNeedsKey: 'Для TTS OpenAI нужен VOICE_TOOLS_OPENAI_KEY или OPENAI_API_KEY.',
+      gatewayNoReply: 'Caravela слишком долго не отвечает. Возможно, он занят; повторите через минуту.',
+      gatewayDisconnected: 'Соединение с Caravela потеряно. Оно восстановится само; повторите через минуту.',
+      gatewayConnectionChanged: 'Caravela переподключился во время операции. Повторите.',
+      gatewayNotConnected: 'Caravela ещё не подключён. Повторите через минуту.',
+      gatewayUnreachable: 'Caravela недоступен. Убедитесь, что он запущен, и повторите.',
+      gatewayRestarting: 'Caravela перезапускается. Повторите через минуту.'
     },
     voice: {
       configureSpeechToText: 'Настройте распознавание речи, чтобы использовать голосовой режим.',
@@ -343,6 +349,7 @@ export const ruOverrides = {
       'session.focusSearch': 'Поиск по сеансам',
       'session.togglePin': 'Закрепить / открепить текущий сеанс',
       'session.archive': 'В архив текущий сеанс',
+      'session.undoArchive': 'Отменить архивацию',
       'conversation.scrollPageUp': 'Прокрутить диалог на страницу вверх',
       'conversation.scrollPageDown': 'Прокрутить диалог на страницу вниз',
       'workspace.newWorktree': 'Новый worktree',

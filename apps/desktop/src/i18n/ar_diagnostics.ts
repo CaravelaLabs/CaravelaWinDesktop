@@ -69,7 +69,13 @@ export const arDiagnostics = {
         status === null ? 'أعاد الخادم خطأً. حاول مرة أخرى.' : `أعاد الخادم خطأً (${status}). حاول مرة أخرى.`,
       openaiRejectedApiKey: 'رفض OpenAI مفتاح API.',
       openaiTtsNeedsKey: 'يتطلب OpenAI TTS المفتاح VOICE_TOOLS_OPENAI_KEY أو OPENAI_API_KEY.',
-      codeSkewRestartRequired: 'بعد التحديث ما زال هذا الخلفية يشغّل كودا قديما. أعد تشغيله لتحميل الكود الجديد.'
+      codeSkewRestartRequired: 'بعد التحديث ما زال هذا الخلفية يشغّل كودا قديما. أعد تشغيله لتحميل الكود الجديد.',
+      gatewayNoReply: 'يستغرق Caravela وقتًا طويلًا للرد. ربما يكون مشغولًا؛ حاول مرة أخرى بعد قليل.',
+      gatewayDisconnected: 'انقطع الاتصال بـ Caravela. سيعيد الاتصال تلقائيًا؛ حاول مرة أخرى بعد قليل.',
+      gatewayConnectionChanged: 'أعاد Caravela الاتصال أثناء تنفيذ هذا. حاول مرة أخرى.',
+      gatewayNotConnected: 'Caravela غير متصل بعد. حاول مرة أخرى بعد قليل.',
+      gatewayUnreachable: 'تعذّر الوصول إلى Caravela. تأكد من أنه يعمل، ثم حاول مرة أخرى.',
+      gatewayRestarting: 'يُعاد تشغيل Caravela. حاول مرة أخرى بعد قليل.'
     },
     voice: {
       configureSpeechToText: 'اضبط تحويل الكلام إلى نص لاستخدام وضع الصوت.',

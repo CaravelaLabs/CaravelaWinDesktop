@@ -3434,6 +3434,7 @@ export const jaOverrides = {
       machineStatus: (machine, status) => `${machine} の状態: ${status}`,
 
       address: 'アドレス',
+      cloudMachine: 'Caravela Cloud マシン',
       deviceActions: device => `${device} のデバイス詳細と操作`,
       expandAgentsFor: device => `${device} のエージェントを展開`,
       collapseAgentsFor: device => `${device} のエージェントを折りたたむ`,
@@ -3946,6 +3947,10 @@ export const jaOverrides = {
       errorChooseModelLink: '別のモデルを選ぶ',
       errorRetryAtResetShort: time => `${time} に再試行`,
       errorRateLimitResetBody: (provider, time) => `${provider} のレート制限に達しました。${time} にリセットされます。`,
+      errorRateLimitQuotaTitle: provider => `${provider} の利用上限に達しました`,
+      errorRateLimitQuotaResetBody: provider =>
+        `${provider} の利用上限がリセットされました。再試行すると再送信します。`,
+      errorResolvedNote: title => `${title} · 解決済み：その後の返信は届きました。`,
       errorRetry: '再試行',
       errorSwitchToModel: (model, note) => (note ? `${model} に切り替え（${note}）` : `${model} に切り替え`),
       errorSwitchModelFailed: 'モデルを切り替えられませんでした',
@@ -4203,6 +4208,7 @@ export const jaOverrides = {
     newChatsProfile: name => `新しいチャットはプロファイル ${name} を使用します。`,
     setProfileFailed: 'プロファイルの設定に失敗しました',
     sttDisabled: '音声認識は設定で無効になっています。',
+    sttCheckFailed: 'このエージェントで音声認識が有効か確認できませんでした。もう一度お試しください。',
     stopFailed: '停止に失敗しました',
     stopRetry: '再試行',
     regenerateFailed: '再生成に失敗しました',

@@ -4946,6 +4946,7 @@ export const esOverrides = {
       machineStatus: (machine, status) => `Estado de ${machine}: ${status}`,
 
       address: 'Dirección',
+      cloudMachine: 'Máquina de Caravela Cloud',
       deviceActions: device => `Detalles y acciones del dispositivo: ${device}`,
       expandAgentsFor: device => `Expandir los agentes de ${device}`,
       collapseAgentsFor: device => `Contraer los agentes de ${device}`,
@@ -5528,6 +5529,10 @@ export const esOverrides = {
       errorRetryAtResetShort: (time: string) => `Reintentar a las ${time}`,
       errorRateLimitResetBody: (provider: string, time: string) =>
         `Alcanzaste el límite de solicitudes de ${provider}. Se restablece a las ${time}.`,
+      errorRateLimitQuotaTitle: (provider: string) => `Límite de uso de ${provider} alcanzado`,
+      errorRateLimitQuotaResetBody: (provider: string) =>
+        `Tu límite de uso de ${provider} se restableció. Reintenta para enviarlo de nuevo.`,
+      errorResolvedNote: (title: string) => `${title} · Resuelto, una respuesta posterior llegó.`,
       errorGenericProvider: 'El servicio de IA',
       errorToastTitle: 'Caravela no pudo terminar la respuesta',
       errorRetry: 'Reintentar',
@@ -5915,6 +5920,7 @@ export const esOverrides = {
     newChatsProfile: name => `Los chats nuevos usarán el perfil ${name}.`,
     setProfileFailed: 'No se pudo definir el perfil',
     sttDisabled: 'Voz a texto está deshabilitado en la configuración.',
+    sttCheckFailed: 'No se pudo comprobar si voz a texto está activado para este agente. Inténtalo de nuevo.',
     stopFailed: 'No se pudo detener',
     stopRetry: 'Reintentar',
     regenerateFailed: 'No se pudo regenerar',

@@ -3634,6 +3634,7 @@ export const ruOverrides = {
       machineStatus: (machine, status) => `Состояние ${machine}: ${status}`,
 
       address: 'Адрес',
+      cloudMachine: 'Машина Caravela Cloud',
       deviceActions: device => `Действия и сведения об устройстве: ${device}`,
       expandAgentsFor: device => `Развернуть агентов устройства ${device}`,
       collapseAgentsFor: device => `Свернуть агентов устройства ${device}`,
@@ -4016,6 +4017,10 @@ export const ruOverrides = {
       errorChooseModelLink: 'Выбрать другую модель',
       errorRetryAtResetShort: time => `Повторить в ${time}`,
       errorRateLimitResetBody: (provider, time) => `Вы достигли лимита запросов ${provider}. Он сбросится в ${time}.`,
+      errorRateLimitQuotaTitle: provider => `Лимит использования ${provider} исчерпан`,
+      errorRateLimitQuotaResetBody: provider =>
+        `Лимит использования ${provider} сброшен. Повторите, чтобы отправить сообщение снова.`,
+      errorResolvedNote: title => `${title} · Решено: следующий ответ прошёл.`,
       loadingSession: 'Загрузка сеанса',
       showEarlier: 'Показать ранние сообщения',
       showNewer: 'Показать более новые сообщения',
@@ -4306,6 +4311,7 @@ export const ruOverrides = {
     newChatsProfile: name => `Новые чаты будут использовать профиль ${name}.`,
     setProfileFailed: 'Не удалось установить профиль',
     sttDisabled: 'Распознавание речи отключено в настройках.',
+    sttCheckFailed: 'Не удалось проверить, включено ли распознавание речи для этого агента. Попробуйте ещё раз.',
     stopFailed: 'Остановка не удалась',
     stopRetry: 'Повторить',
     regenerateFailed: 'Повторная генерация не удалась',

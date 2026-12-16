@@ -4466,6 +4466,7 @@ export const en: Translations = {
       machineStatus: (machine, status) => `${machine} status: ${status}`,
 
       address: 'Address',
+      cloudMachine: 'Caravela Cloud Machine',
       deviceActions: device => `Device details and actions: ${device}`,
       expandAgentsFor: device => `Expand agents for ${device}`,
       collapseAgentsFor: device => `Collapse agents for ${device}`,
@@ -4921,6 +4922,10 @@ export const en: Translations = {
       errorChooseModelLink: 'Choose another model',
       errorRetryAtResetShort: time => `Retry at ${time}`,
       errorRateLimitResetBody: (provider, time) => `You've hit ${provider}'s rate limit. It resets at ${time}.`,
+      errorRateLimitQuotaTitle: provider => `${provider} usage limit reached`,
+      errorRateLimitQuotaResetBody: provider =>
+        `Your ${provider} usage limit has reset. Retry to send it again.`,
+      errorResolvedNote: title => `${title} · Resolved, a later reply went through.`,
       errorGenericProvider: 'The AI service',
       errorToastTitle: "Caravela couldn't finish the reply",
       errorRetry: 'Retry',
@@ -5196,6 +5201,7 @@ export const en: Translations = {
     newChatsProfile: name => `New chats will use profile ${name}.`,
     setProfileFailed: 'Failed to set profile',
     sttDisabled: 'Speech-to-text is disabled in settings.',
+    sttCheckFailed: "Couldn't check whether speech-to-text is on for this agent. Try again.",
     stopFailed: 'Stop failed',
     stopRetry: 'Retry',
     regenerateFailed: 'Regenerate failed',

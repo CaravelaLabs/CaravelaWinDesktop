@@ -4355,6 +4355,7 @@ export const zhOverrides = {
       machineStatus: (machine, status) => `${machine} 状态：${status}`,
 
       address: '地址',
+      cloudMachine: 'Caravela Cloud 机器',
       deviceActions: device => `${device} 的设备详情和操作`,
       expandAgentsFor: device => `展开 ${device} 的智能体`,
       collapseAgentsFor: device => `收起 ${device} 的智能体`,
@@ -4841,6 +4842,10 @@ export const zhOverrides = {
       errorChooseModelLink: '选择其他模型',
       errorRetryAtResetShort: time => `于 ${time} 重试`,
       errorRateLimitResetBody: (provider, time) => `你已达到 ${provider} 的速率限制，将于 ${time} 重置。`,
+      errorRateLimitQuotaTitle: provider => `已达到 ${provider} 使用上限`,
+      errorRateLimitQuotaResetBody: provider =>
+        `你的 ${provider} 使用上限已重置。重试即可再次发送。`,
+      errorResolvedNote: title => `${title} · 已解决，后续回复已成功送达。`,
       errorRetry: '重试',
       errorSwitchToModel: (model, note) => (note ? `切换到 ${model}（${note}）` : `切换到 ${model}`),
       errorSwitchModelFailed: '无法切换模型',
@@ -5116,6 +5121,7 @@ export const zhOverrides = {
     newChatsProfile: name => `新对话将使用配置档案 ${name}。`,
     setProfileFailed: '设置配置档案失败',
     sttDisabled: '设置中已禁用语音转文字。',
+    sttCheckFailed: '无法确认此智能体是否已启用语音转文字。请重试。',
     stopFailed: '停止失败',
     stopRetry: '重试',
     regenerateFailed: '重新生成失败',

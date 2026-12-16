@@ -886,6 +886,7 @@ export class HermesGateway extends JsonRpcGatewayClient {
   }: Pick<GatewayClientOptions, 'workingSessionCount'> & { dialTarget?: () => GatewayDialTarget | null } = {}) {
     super({
       ...options,
+      replySurface: 'desktop',
       closedErrorMessage: 'Caravela gateway connection closed',
       connectErrorMessage: 'Could not connect to Caravela gateway',
       createRequestId: nextId => nextId,

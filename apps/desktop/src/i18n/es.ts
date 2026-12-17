@@ -4088,6 +4088,7 @@ export const esOverrides = {
     placeholderStarting: 'Iniciando Caravela...',
     placeholderReconnecting: 'Reconectando con Caravela…',
     placeholderFollowUp: 'Enviar seguimiento',
+    useSuggestion: 'Usar sugerencia',
     browseAllSessions: 'Ver todas las sesiones…',
     newSessionPlaceholders: [
       '¿Qué vamos a construir?',

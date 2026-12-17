@@ -2900,6 +2900,7 @@ export const ruOverrides = {
     placeholderStarting: 'Запуск Caravela...',
     placeholderReconnecting: 'Переподключение к Caravela…',
     placeholderFollowUp: 'Отправить продолжение',
+    useSuggestion: 'Использовать подсказку',
     browseAllSessions: 'Все сеансы…',
     newSessionPlaceholders: [
       'Что будем делать?',

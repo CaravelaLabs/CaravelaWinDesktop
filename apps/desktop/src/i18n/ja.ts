@@ -2689,6 +2689,7 @@ export const jaOverrides = {
     placeholderStarting: 'Caravela を起動中...',
     placeholderReconnecting: 'Caravela に再接続中…',
     placeholderFollowUp: 'フォローアップを送信',
+    useSuggestion: '提案を使う',
     browseAllSessions: 'すべてのセッションを表示…',
     newSessionPlaceholders: [
       '何を作りますか？',

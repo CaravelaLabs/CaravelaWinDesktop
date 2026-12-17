@@ -3579,6 +3579,7 @@ export const en: Translations = {
     placeholderStarting: 'Starting Caravela...',
     placeholderReconnecting: 'Reconnecting to Caravela…',
     placeholderFollowUp: 'Send follow-up',
+    useSuggestion: 'Use suggestion',
     browseAllSessions: 'Browse all sessions…',
     newSessionPlaceholders: [
       'What are we building?',

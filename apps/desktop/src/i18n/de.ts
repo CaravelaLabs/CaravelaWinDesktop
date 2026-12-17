@@ -4097,6 +4097,7 @@ export const deOverrides = {
     placeholderStarting: 'Caravela wird gestartet…',
     placeholderReconnecting: 'Verbindung zu Caravela wird wiederhergestellt…',
     placeholderFollowUp: 'Folge senden',
+    useSuggestion: 'Vorschlag übernehmen',
     browseAllSessions: 'Alle Sessions durchsuchen…',
     newSessionPlaceholders: [
       'Was bauen wir?',

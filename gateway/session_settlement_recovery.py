@@ -55,7 +55,8 @@ async def recover_failed_settlement(authority, row):
 def _local_viewer_streamed_final(response, captured_result):
     """Final reply text for a streamed local-viewer turn whose handler returned ``None`` to
     suppress messaging-adapter resend, matching tui_gateway's ``message.complete`` contract."""
-    if response is not None or captured_result.get('_notification_reply_muted'):
+    if (response is not None or captured_result.get('_notification_reply_muted')
+            or captured_result.get('silenced') is True):
         return None
     final = captured_result.get('final_response')
     if not isinstance(final, str) or not final:
@@ -75,6 +76,8 @@ def completion_payload(row, settled, response, captured):
     # Only the agent's reuse site sets this (never inferred from equal text): the
     # final repeats a reply the viewer already painted, so it settles in place.
     captured_result = (captured or {}).get('result') or {}
+    if captured_result.get('silenced') is True:
+        complete['text'] = complete['content'] = ''
     # A gateway-owned refusal brings its own descriptor (``session_cron.execute``); every other failed
     # turn gets the one the TUI path builds from the same result, so the viewer shows the right card.
     surface = captured_result.get('error_surface')
@@ -414,6 +417,7 @@ async def settle_and_deliver(authority, live, ref, row, response, outcome):
             # a versioned viewer fence would discard them as late frames.
             with live.event_stream.lock:
                 live.event_stream.execution = {}
+                live.event_stream.settled_turn = live.event_stream.turn_segments if settled is not None and not discarded else None
                 live.event_stream.turn_segments = None
             authority.pending_stops.pop(ref.session_id, None)
             authority.pending_stop_causes.pop(ref.session_id, None)

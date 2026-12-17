@@ -10,6 +10,7 @@ export const arChat = {
     placeholderStarting: 'جار بدء Caravela...',
     placeholderReconnecting: 'جار إعادة الاتصال...',
     placeholderFollowUp: 'اكتب متابعة...',
+    useSuggestion: 'استخدام الاقتراح',
     browseAllSessions: 'تصفح كل الجلسات…',
     newSessionPlaceholders: ['اسأل Caravela عن شيء...', 'اطلب من Caravela تنفيذ مهمة...', 'ابدأ محادثة جديدة...'],
     followUpPlaceholders: ['اكتب متابعة...', 'أضف توجيها...', 'اسأل سؤالا آخر...'],

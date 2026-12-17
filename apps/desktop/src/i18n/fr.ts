@@ -4103,6 +4103,7 @@ export const frOverrides = {
     placeholderStarting: 'Démarrage de Caravela…',
     placeholderReconnecting: 'Reconnexion à Caravela…',
     placeholderFollowUp: 'Envoyer un suivi',
+    useSuggestion: 'Utiliser la suggestion',
     browseAllSessions: 'Parcourir toutes les sessions…',
     newSessionPlaceholders: [
       'Sur quoi travaillons-nous ?',

@@ -74,6 +74,7 @@ export const ruGatewayHost: GatewayHostTranslations = {
       'Для запуска команд здесь нужен Git for Windows. Установите его с git-scm.com и перезапустите Caravela.',
     computerUseOn: 'Управление компьютером доступно.',
     computerUseOff: 'Управление компьютером не установлено на этом компьютере.',
-    failed: 'Не удалось изменить настройку'
+    failed: 'Не удалось изменить настройку',
+    notAsked: 'Ещё не спрашивали: Caravela спросит, когда этот агент впервые обратится к этому компьютеру.'
   }
 }

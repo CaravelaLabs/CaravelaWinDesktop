@@ -5537,6 +5537,18 @@ export interface WorkerScopeParams {
   birth: number
   secret: string
 }
+/** The adopted execution plus what this owner supports: ``dispatch_receipts`` means an occupied-ID ``delegation.dispatch`` refusal is recorded as a replayable receipt (``refusal_receipt``). */
+export interface WorkerAdoption {
+  execution_id: string
+  session_id: string
+  kind: string
+  owner_epoch: number
+  generation: number
+  status: string
+  last_sequence: number
+  dispatch_receipts: boolean
+  [key: string]: unknown
+}
 export interface WorkerPersistParams {
   profile_id: string
   session_id: string
@@ -5657,6 +5669,10 @@ export interface CanonicalPendingPrompt {
   question?: string | null
   multi_select?: boolean | null
   timeout_s?: number | null
+  created_at?: number | null
+  deadline_at?: number | null
+  remaining_s?: number | null
+  restored?: boolean | null
 }
 export interface CanonicalSnapshotInfo {
   provider?: string | null
@@ -5757,13 +5773,15 @@ export interface CanonicalInterruptParams {
   execution_generation: number
   hold_queue?: boolean | null
 }
-export interface CanonicalSessionHandle {
+/** ``session.interrupt``'s handle. ``hold_stored`` is ``false`` only when a Stop's ``hold_queue`` held queued input but the owner could not store that hold: the turn is stopped and this owner keeps the queue paused, but an owner restart releases it. Absent otherwise. */
+export interface CanonicalInterruptResult {
   ref: CanonicalSessionRef
   instance_id: string
   authority_epoch: number
   revision: number
   execution_generation: number
   execution_state: 'idle' | 'running' | 'waiting' | 'unknown' | 'terminal'
+  hold_stored?: boolean | null
 }
 export interface CanonicalCorrectionParams {
   profile?: string | null
@@ -5870,6 +5888,14 @@ export interface CanonicalSteerQueuedParams {
 export interface CanonicalSessionParams {
   profile?: string | null
   session_id: string
+}
+export interface CanonicalSessionHandle {
+  ref: CanonicalSessionRef
+  instance_id: string
+  authority_epoch: number
+  revision: number
+  execution_generation: number
+  execution_state: 'idle' | 'running' | 'waiting' | 'unknown' | 'terminal'
 }
 /** The edited prompt: admitted as a NEW admission (``submission_id``) at the FIFO tail. */
 export interface CanonicalReplaceQueuedParams {
@@ -7822,7 +7848,7 @@ export interface CanonicalRpcMethods {
   'session.export': { params: SessionExportParams; result: SessionExportResult }
   /** Frozen launch policy projection of one local session. */
   'session.info': { params: CanonicalSessionInfoParams; result: CanonicalSessionInfo }
-  'session.interrupt': { params: CanonicalInterruptParams; result: CanonicalSessionHandle }
+  'session.interrupt': { params: CanonicalInterruptParams; result: CanonicalInterruptResult }
   'session.list': { params: CanonicalListParams; result: CanonicalListResult }
   /** Revision-fenced, retry-idempotent session edit (rename, archive, sidebar, branch, delete, rewind, reset, model, reasoning, workspace, edit_policy, compress, import). */
   'session.mutate': { params: SessionMutateParams; result: SessionMutateResult }
@@ -7840,7 +7866,7 @@ export interface CanonicalRpcMethods {
   /** Ink ``!cmd`` / ``{!cmd}`` on the shared owner: one safe command for a local session, in its frozen launch cwd (``gateway/session_shell.py``). */
   'shell.exec': { params: CanonicalShellExecParams; result: ShellExecResult }
   /** Adopt a registered execution after verifying the live producer claim. */
-  'worker.adopt': { params: WorkerScopeParams; result: WorkerExecution }
+  'worker.adopt': { params: WorkerScopeParams; result: WorkerAdoption }
   /** Sequence-fenced typed persistence write from an adopted worker. */
   'worker.persist': { params: WorkerPersistParams; result: WorkerPersistResult }
   /** Register a compute worker execution on an idle session. */

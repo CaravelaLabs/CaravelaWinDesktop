@@ -5,6 +5,7 @@ import type { HermesConnection } from '@/global'
 import { getProfiles, hermesApi, setApiRequestProfile, STARTUP_REQUEST_TIMEOUT_MS } from '@/hermes'
 import { browserDraftOwnerFromHash } from '@/lib/browser-session-url'
 import { hostHas } from '@/lib/host-capabilities'
+import { agentDisplayName, DEFAULT_AGENT_NAME } from '@/lib/machine-label'
 import { persistStore } from '@/lib/persist-store'
 import { initialGatewayProfile } from '@/lib/platform'
 import { sortByProfileOrder as sortProfilesByOrder } from '@/lib/profile-order'
@@ -66,21 +67,26 @@ export function normalizeProfileKey(name: string | null | undefined): string {
 
 /** What the canonical `default` profile is called in the UI. The id itself
  *  stays `default` everywhere (RPC, storage, keys). */
-export const DEFAULT_AGENT_DISPLAY_NAME = 'Caravela'
+export const DEFAULT_AGENT_DISPLAY_NAME = DEFAULT_AGENT_NAME
 
-/** Presentation-only name for an agent/profile: the default profile reads as
- *  `Caravela`, every other name is returned untouched (including whitespace —
- *  callers that care trim first). Never use the result as an identity. */
-export function defaultAgentDisplayName(name: string): string {
-  return name.trim().toLowerCase() === 'default' ? DEFAULT_AGENT_DISPLAY_NAME : name
+/** Presentation-only name for an agent/profile: the default profile reads as the machine's real
+ *  name when it has one (e.g. "Spark"), else as `Caravela`. Every other name is returned untouched
+ *  (including whitespace — callers that care trim first). Never use the result as an identity. */
+export function defaultAgentDisplayName(name: string, machineName?: null | string): string {
+  return agentDisplayName(name, machineName)
 }
 
 // Presentation-only label: the display_name from profile.yaml when set (e.g. a
 // renamed default profile), else the canonical name — with the untouched
-// default profile reading as "Caravela". Never used for comparison or routing —
-// canonical `name` remains the identity everywhere.
-export function profileLabel(profile: Pick<ProfileInfo, 'display_name' | 'name'>): string {
-  return (profile.display_name ?? '').trim() || defaultAgentDisplayName(profile.name)
+// default profile reading as the machine's real name, or "Caravela" on a
+// generic one (`"This device"`, an address). *machineName* is the label of the
+// gateway serving that profile. Never used for comparison or routing — canonical
+// `name` remains the identity everywhere.
+export function profileLabel(
+  profile: Pick<ProfileInfo, 'display_name' | 'name'>,
+  machineName?: null | string
+): string {
+  return (profile.display_name ?? '').trim() || defaultAgentDisplayName(profile.name, machineName)
 }
 
 // The profile the running local backend is actually scoped to (mirrors

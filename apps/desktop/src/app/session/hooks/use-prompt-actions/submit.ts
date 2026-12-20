@@ -76,10 +76,10 @@ import {
   inlineErrorMessage,
   isAdmittedSubmissionConflict,
   isForwardedReceipt,
+  isNoTurnReceipt,
   isProviderSetupError,
   isSessionBusyError,
   isTargetSessionBusy,
-  isVoiceStoppedReceipt,
   ownershipErrorSurface,
   refusalDroppedImages,
   releaseSubmitInFlight,
@@ -1418,6 +1418,7 @@ export function useSubmitPrompt(deps: SubmitPromptDeps) {
           // Off-screen widget intent: the gateway types the persisted user
           // row display_kind=hidden so no client renders it as a bubble.
           ...(options?.displayKind === 'hidden' && { display_kind: 'hidden' }),
+          ...(options?.goalResume && { goal_resume: options.goalResume }),
           // Typed into the floating HUD, so the user is looking at another app
           // rather than at Caravela. The gateway turns this into a per-turn hint
           // to read the window underneath and work in it.
@@ -1562,9 +1563,8 @@ export function useSubmitPrompt(deps: SubmitPromptDeps) {
           // Validate the admission receipt and bind it to the optimistic bubble.
           // Returns false when the receipt is not this send's admission.
           const applySubmitReceipt = (result: SubmitReceipt, receiptSessionId: string): boolean => {
-            if (isVoiceStoppedReceipt(result)) {
-              // Settled with no turn: the stop phrase ended the voice chat another viewer runs. No
-              // turn holds the bubble, so it goes, and nothing is tracked as pending.
+            if (isNoTurnReceipt(legacyAccepted, result)) {
+              // A typed voice stop or a stale local goal resume settled without admitting a turn.
               dropOptimistic(receiptSessionId)
               releaseBusy()
 

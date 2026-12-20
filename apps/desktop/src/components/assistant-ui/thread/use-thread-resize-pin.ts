@@ -59,7 +59,11 @@ function readerMoved(scroller: Element, toward: 'down' | 'up'): boolean {
   )
 }
 
-const EDIT_COMPOSER = '[data-slot="aui_edit-composer-root"]'
+// Edit intent is broadcast on pointerdown and can outlive an abandoned click.
+// Only a mounted editor in this viewport owns its session restore.
+export function hasInlineEditor(scroller: Element): boolean {
+  return scroller.querySelector('[data-slot="aui_edit-composer-root"]') !== null
+}
 
 /**
  * A timeline-tick reveal is moving *scroller* (timeline.tsx marks the viewport
@@ -76,7 +80,7 @@ function isTimelineJumping(scroller: Element): boolean {
  * is still mounted (StrictMode remount), and a re-pin must never move an open editor.
  */
 function isEditing(scroller: Element): boolean {
-  return scroller.hasAttribute('data-editing') || scroller.querySelector(EDIT_COMPOSER) !== null
+  return scroller.hasAttribute('data-editing') || hasInlineEditor(scroller)
 }
 
 /**

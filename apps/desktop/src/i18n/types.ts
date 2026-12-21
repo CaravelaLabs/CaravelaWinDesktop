@@ -3394,6 +3394,7 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       noCriteria: string
       goalDetailsTitle: string
       objectiveLabel: string
+      goalChangedReopen: string
       contractOutcome: string
       contractVerification: string
       contractConstraints: string
@@ -4695,6 +4696,7 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
     readOnlyTranscriptSendBlocked: string
     machineUnreachable: (machine: string) => string
     chatUpdatesPaused: string
+    chatReconnecting: string
     sessionReconnectFailed: string
     resumeStrandedTitle: string
     resumeStrandedBody: string

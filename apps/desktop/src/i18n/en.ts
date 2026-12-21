@@ -3943,6 +3943,7 @@ export const en: Translations = {
       noCriteria: 'No criteria',
       goalDetailsTitle: 'Goal details',
       objectiveLabel: 'Objective',
+      goalChangedReopen: 'This goal changed since you opened this. Cancel and reopen it to edit the current goal.',
       contractOutcome: 'Outcome',
       contractVerification: 'Verification',
       contractConstraints: 'Constraints',
@@ -5244,6 +5245,7 @@ export const en: Translations = {
     readOnlyTranscriptSendBlocked: 'This chat is open as a read-only transcript — sending is disabled.',
     machineUnreachable: machine => (machine ? `${machine} is unreachable` : 'Machine unreachable'),
     chatUpdatesPaused: 'Updates and sending paused',
+    chatReconnecting: 'Reconnecting this chat…',
     sessionReconnectFailed: "Couldn't reconnect to this session",
     resumeStrandedTitle: "Couldn't load this session",
     resumeStrandedBody:

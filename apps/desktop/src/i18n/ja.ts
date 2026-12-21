@@ -3034,6 +3034,7 @@ export const jaOverrides = {
       noCriteria: '基準なし',
       goalDetailsTitle: 'ゴールの詳細',
       objectiveLabel: '目標',
+      goalChangedReopen: '開いた後にこの目標が変更されました。キャンセルして開き直し、現在の目標を編集してください。',
       contractOutcome: '成果',
       contractVerification: '検証',
       contractConstraints: '制約',
@@ -4270,6 +4271,7 @@ export const jaOverrides = {
     readOnlyTranscriptSendBlocked: 'このチャットは読み取り専用トランスクリプトとして開いています。送信は無効です。',
     machineUnreachable: machine => (machine ? `${machine} に接続できません` : 'マシンに接続できません'),
     chatUpdatesPaused: '更新と送信を一時停止中',
+    chatReconnecting: 'このチャットを再接続中…',
     sessionReconnectFailed: 'このセッションに再接続できませんでした',
     resumeStrandedTitle: 'このセッションを読み込めませんでした',
     resumeStrandedBody:

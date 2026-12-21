@@ -2044,6 +2044,7 @@ export const frOverrides = {
         "Caravela n'est pas installé sur l'hôte distant. Installez-le là-bas (curl -fsSL https://hermes-agent.nousresearch.com/install.sh | sh) ou définissez le chemin Caravela.",
       sshErrPlatform:
         'Plateforme distante non prise en charge. Le mode SSH de Caravela Desktop supporte les hôtes distants Linux, macOS et Windows.',
+      sshRetryPaused: (seconds: number) => `Nouvelle tentative suspendue pendant ${seconds} s.`,
       sshErrTimeout: "Expiration de la connexion SSH. L'hôte peut être inaccessible ou en veille.",
       sshErrUpdateRequired: "Mettez à jour Caravela sur l'hôte distant avant de vous connecter avec Desktop SSH.",
       sshErrInteractiveAuth:

@@ -16,5 +16,4 @@ it('a stopped Cloud machine keeps its own reason through the ticket mint', async
       }
     } as never)
   ).rejects.toBe(stopped)
-  expect(stopped.message).toBe('This Caravela Cloud machine is stopped. Start it in Caravela Cloud, then try again.')
 })

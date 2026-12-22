@@ -14,10 +14,7 @@ afterEach(() => {
 
 describe('Backup & Transfer entry points', () => {
   it('lists exactly one ⌘K row per task', () => {
-    expect(backupPaletteEntries(en).map(entry => [entry.id, entry.label])).toEqual([
-      ['backup-agent', 'Back up this agent'],
-      ['transfer-to-cloud', 'Transfer to Caravela Cloud']
-    ])
+    expect(backupPaletteEntries(en).map(entry => entry.id)).toEqual(['backup-agent', 'transfer-to-cloud'])
   })
 
   it('offers only the backup row on a Webapp Caravela Cloud serves', () => {

@@ -4,6 +4,7 @@ import { defineFieldCopy } from '@/app/settings/field-copy'
 import { defineLocale, type TranslationOverrides } from './define-locale'
 import { frApproval } from './fr_approval'
 import { frBoot } from './fr_boot'
+import { frCatalog } from './fr_catalog'
 import { frClarify } from './fr_clarify'
 import { frCloudSignIn } from './fr_cloud_sign_in'
 import { frConnectorAccounts } from './fr_connector_accounts'
@@ -39,6 +40,7 @@ import { simplifiedAgentsCopy } from './simplified-agents'
 
 export const frOverrides = {
   catalog: {
+    ...frCatalog,
     searchCategories: 'Rechercher des catégories',
     noCategoryMatches: (query: string) => `Aucune catégorie ne correspond à « ${query} ».`,
     clearSearch: 'Effacer la recherche',
@@ -2005,6 +2007,7 @@ export const frOverrides = {
       connectedTo: (baseUrl, version) => `Connecté à ${baseUrl}${version ? ` · Caravela ${version}` : ''}`,
       reachableTitle: 'Gateway distant accessible',
       signedOutTitle: 'Déconnecté',
+      signOutUnconfirmed: 'Déconnexion locale effectuée. La déconnexion à distance n’a pas été confirmée.',
       signedOutMessage: 'Session du gateway distant effacée.',
       failedLoad: 'Échec du chargement des paramètres du gateway',
       signInFailed: 'Échec de la connexion',

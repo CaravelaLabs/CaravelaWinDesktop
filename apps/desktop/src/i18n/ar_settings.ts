@@ -882,6 +882,7 @@ export const arSettings = {
       connectedTo: (baseUrl, version) => `متصل بـ ${baseUrl}${version ? ` · Caravela ${version}` : ''}`,
       reachableTitle: 'البوابة البعيدة قابلة للوصول',
       signedOutTitle: 'تم تسجيل الخروج',
+      signOutUnconfirmed: 'تم تسجيل الخروج محليًا. لم يتم تأكيد تسجيل الخروج عن بُعد.',
       signedOutMessage: 'تم مسح جلسة البوابة البعيدة.',
       failedLoad: 'فشل تحميل إعدادات البوابة',
       signInFailed: 'فشل تسجيل الدخول',

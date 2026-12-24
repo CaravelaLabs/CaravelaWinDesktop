@@ -147,6 +147,7 @@ describe('macOS DMG upgrade prompt stays in front of the running older app', () 
       appName: 'Caravela Agent',
       isPackaged: true,
       installStamp: stamp,
+      hermesHome: USER_DATA,
       resourcesPath: '/Volumes/Caravela Agent/Caravela Agent.app/Contents/Resources',
       log: () => undefined
     })

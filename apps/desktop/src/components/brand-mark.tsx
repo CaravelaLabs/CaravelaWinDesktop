@@ -1,5 +1,4 @@
 import { cn } from '@/lib/utils'
-import { useTheme } from '@/themes'
 
 const assetPath = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/^\/+/, '')}`
 
@@ -10,16 +9,10 @@ const assetPath = (path: string) => `${import.meta.env.BASE_URL}${path.replace(/
 // scripts/generate_icons.py from the girl SVGs + squircle backgrounds; size
 // via className (default size-14).
 export function BrandMark({ className, ...props }: React.ComponentProps<'span'>) {
-  const { renderedMode, theme } = useTheme()
-  const branded = theme.branding?.brandMarkUrl
-  const dark = renderedMode === 'dark'
-  const src = branded
-    ? assetPath(branded)
-    : assetPath(dark ? 'nous-girl-dark.png' : 'nous-girl.png')
-
   return (
     <span className={cn('inline-flex size-14 shrink-0 items-center justify-center', className)} {...props}>
-      <img alt="" className="size-full object-contain" src={src} />
+      <img alt="" className="size-full object-contain dark:hidden" src={assetPath('nous-girl.png')} />
+      <img alt="" className="hidden size-full object-contain dark:block" src={assetPath('nous-girl-dark.png')} />
     </span>
   )
 }

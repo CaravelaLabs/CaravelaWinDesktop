@@ -494,6 +494,20 @@ mechanism instead:
   events). Set `hermes` to let Hermes' compression threshold initiate
   app-server compaction, or `off` to disable Hermes-initiated automatic
   compaction entirely (codex may still compact natively).
+- After a Hermes-initiated compaction (manual or automatic), Hermes waits for
+  the thread's next real turn to report usage before its threshold can start
+  another one; the compaction turn's own usage report describes the old
+  history or an estimate, not the compacted thread. A turn that is stopped or
+  fails before reporting a real reading (only codex's post-compaction estimate,
+  `inputTokens=0`, counts as none) keeps the wait, as does a completed turn
+  whose last report is that estimate, or a reply accepted at the turn deadline
+  before `turn/completed` arrived (its usage is unknown, not absent); a turn
+  that completes without any usage or a context-window overflow ends it, whether codex types the overflow
+  (`contextWindowExceeded`) or only names it in the error text. Replacing the
+  thread or session (a retired thread, a prompt or provider change, `/new`)
+  drops the wait together with the compaction it was waiting on. Hermes ends
+  the wait itself, so plugin context engines need not track it. Gateway
+  hygiene's hard message-count limit still applies.
 
 Hermes' local transcript is never rewritten on this runtime — state.db records
 the compaction boundary while the visible transcript stays intact. Codex OAuth

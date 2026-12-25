@@ -17,7 +17,7 @@ from typing import Any, Optional
 
 from agent.message_metadata import is_unread_excerpt, mark_unread_excerpt
 from persistence.workers.vocabulary import PROACTIVE_PRUNE_COLD_CREDIT_MODEL_CONFIG_KEY, PROACTIVE_PRUNE_REARM_MODEL_CONFIG_KEY
-from tools.results import ARCHIVE_POINTER_SEP, has_archive_pointer
+from tools.results import ARCHIVE_POINTER_SEP, GUARDRAIL_REFUSAL_KEY, has_archive_pointer
 
 logger = logging.getLogger("agent.context_compressor")
 # Reclaim gate on an already-expired provider cache: there is no cache break to amortize.
@@ -117,6 +117,61 @@ def excerpt_running_turn(rows: list[dict[str, Any]], engine: Any) -> None:
         size -= len(body) - len(excerpt)
         if size <= budget:
             break
+
+
+# Opens each text the agent loop itself appends after a finished tool result (AGENTS.md hints from
+# ``subdirectory_hints``, loop warnings and repeat notices from ``tool_guardrails``, and the notices
+# ``plugin_live_notes`` puts on the next result: late LSP verdicts, plugin go-live, MCP reconcile).
+_LOOP_APPENDED_OPENERS = tuple(
+    f"\n\n[{label}: " for label in (
+        "Subdirectory context discovered", "Tool loop warning", "Tool loop hard stop", "Tool loop steer", "hermes note",
+    )
+) + (
+    "\n\n[SYSTEM NOTICE — iteration budget checkpoint] ",
+    "\n\n[SYSTEM NOTICE — run time budget nearly exhausted] ",
+    "\n\nLSP diagnostics introduced by your earlier edit of ",
+    "\n\n[System note: plugin ",
+    "\n\n<system-reminder>\nMCP servers reconciled",
+)
+
+
+# Every key an executor refusal can carry. A tool that ran adds its own (``bytes_written``, ``output``), so its text is not believed.
+_EXECUTOR_REFUSAL_KEYS = frozenset({"error", "message", "argument_paths", "guardrail", GUARDRAIL_REFUSAL_KEY, "executed"})
+
+
+def _is_native_refusal(tool_name: str, body: Any) -> bool:
+    """*body* has the exact shape a built-in tool gives a call it refused to run. Command output and file
+    text cannot take it: terminal's guards leave ``output`` empty, the write guards return only ``error``."""
+    if not isinstance(body, dict) or not isinstance(error := body.get("error"), str):
+        return False
+    if body.get("executed") is False and set(body) <= _EXECUTOR_REFUSAL_KEYS:
+        return True
+    if error.startswith("BLOCKED"):
+        if set(body) == {"error"}:  # policy, plugin, or write guard
+            return True
+        if set(body) == {"status", "operation", "tool", "readback", "error"}:
+            return body["status"] == "blocked" and body["tool"] == tool_name
+    if tool_name == "terminal":
+        return body.get("output") == "" and (
+            body.get("executed") is False
+            or (body.get("exit_code") in (-1, 1) and body.get("status") in ("blocked", "pending_approval"))
+        )
+    return False
+
+
+def without_loop_text(tool_name: str, content: str) -> str:
+    """A built-in tool's refusal without the hint, warning or notice the agent loop appended after its JSON; any
+    other content unchanged. With that text the refusal no longer parses, so the stub said "ran" or
+    "wrote to" for a call the user denied."""
+    if tool_name not in ("terminal", "write_file", "patch") or not content.startswith("{") or "\n\n" not in content:
+        return content
+    try:
+        body, end = json.JSONDecoder().raw_decode(content)
+    except (ValueError, RecursionError):
+        return content
+    if content.startswith(_LOOP_APPENDED_OPENERS, end) and _is_native_refusal(tool_name, body):
+        return content[:end]
+    return content
 
 
 def _search_fields(content: str) -> dict:

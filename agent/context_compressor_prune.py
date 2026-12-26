@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from agent.message_metadata import is_unread_excerpt, mark_unread_excerpt
 from persistence.workers.vocabulary import PROACTIVE_PRUNE_COLD_CREDIT_MODEL_CONFIG_KEY, PROACTIVE_PRUNE_REARM_MODEL_CONFIG_KEY
@@ -433,9 +433,24 @@ class ProactivePruneMixin:
             current_tokens is None or current_tokens >= self.proactive_prune_tokens
         )
 
+    def note_projection_committed(self, credit: int) -> None:
+        """A committed projection stubbed rows every recorded prompt count priced. A speculative display seed
+        (``last_prompt_tokens`` above 0 and not paired with a real reading) priced the pre-projection rough
+        request: back to 0, so the next gate re-measures. Real readings lose ``credit``, the provider count the
+        caller re-priced its usage anchor by (0 without one: nothing proves the reading priced those rows), so
+        the provider-vs-rough gap stays whole. The -1 post-compaction sentinel is left alone."""
+        real = self.last_real_prompt_tokens
+        if self.last_prompt_tokens > 0 and self.last_prompt_tokens != real:
+            self.last_prompt_tokens = 0
+        elif credit > 0 and self.last_prompt_tokens > 0:
+            self.last_prompt_tokens = max(1, self.last_prompt_tokens - credit)
+        if credit > 0 and real > 0:
+            self.last_real_prompt_tokens = max(1, real - credit)
+
     def prune_tool_results_only(
         self, messages: list[dict[str, Any]], current_tokens: int | None = None, *, cold_cache: bool = False,
-        turn_start: int | None = None,
+        turn_start: int | None = None, accept: Optional[Callable[[list[dict[str, Any]]], bool]] = None,
+        account_as_cold: bool | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
         """Deterministic, no-LLM tool-result prune: on an already-expired provider cache (``cold_cache``,
         on by default), else gated on ``proactive_prune_tokens`` (off by default).
@@ -443,7 +458,10 @@ class ProactivePruneMixin:
         ``turn_start`` indexes the user row of the turn in progress: nothing from it on is shortened, and an
         index that names no user row skips the round. The protected tail never starts inside one assistant
         step's parallel results (its boundary moves back to the step); each older result is selected on its
-        own. Every result that is shortened has its full original written to ``cache/pruned/`` first and its stub names the file; a
+        own. ``accept`` (optional) sees the archived candidate before anything durable is written; a
+        ``False`` discards its archives and returns the input untouched. ``account_as_cold`` (default: ``cold_cache``)
+        decides only the post-commit runway/credit update, for a caller that enters on the cold gate while the
+        cache may still be warm. Every result that is shortened has its full original written to ``cache/pruned/`` first and its stub names the file; a
         result whose write fails is left whole, so no committed prune loses an original (unflushed rows
         included: the store never needs to have seen the body).
 
@@ -525,7 +543,17 @@ class ProactivePruneMixin:
             discard_archives(archives)
             self._warn_reclamation_no_op("prune:archive_write_failed" if unarchived else "prune:reclaim_below_minimum", current_tokens, before=before)
             return messages, 0
-        if cold_cache:  # Nothing to protect: keep the warm runway and credit the reclaim to the next warm gate.
+        if accept is not None:
+            try:
+                accepted = bool(accept(pruned_msgs))
+            except Exception:
+                discard_archives(archives)
+                raise
+            if not accepted:
+                discard_archives(archives)
+                return messages, 0
+        if cold_cache if account_as_cold is None else account_as_cold:
+            # Nothing to protect: keep the warm runway and credit the reclaim to the next warm gate.
             next_rearm_tokens, cold_credit = self._proactive_prune_rearm_tokens, self._proactive_prune_cold_credit + reclaimed
         else:  # Require a full trigger-sized regrowth before the next cache-breaking rewrite.
             next_rearm_tokens, cold_credit = after + max(reclaimed, self.proactive_prune_tokens, gate), 0
@@ -544,7 +572,7 @@ class ProactivePruneMixin:
                 rewritten = self._rewrite_pruned_rows_in_place(
                     session_db, session_id, messages, pruned_msgs, model_config_patch, persistence=store)
                 if rewritten is None:
-                    from agent.conversation_compression_archive import commit_compaction, coverage_for_commit
+                    from agent.compaction.conversation_compression_archive import commit_compaction, coverage_for_commit
                     covered_ids, unresolved_held = coverage_for_commit(
                         session_db, session_id, messages, persistence=store)
                     commit_compaction(
@@ -627,7 +655,7 @@ class ProactivePruneMixin:
             if persistence is None:
                 assert callable(rewrite)
                 return rewrite(session_id, changes, model_config_patch=model_config_patch)
-            from agent.conversation_compression_archive import held_message
+            from agent.compaction.conversation_compression_archive import held_message
             from persistence.conversation.messages import NewMessage, PrunedRowChange
             result = persistence.messages.rewrite_pruned_rows(session_id, [
                 PrunedRowChange(held_message(original), NewMessage.from_live(replacement), NewMessage.from_live(original))

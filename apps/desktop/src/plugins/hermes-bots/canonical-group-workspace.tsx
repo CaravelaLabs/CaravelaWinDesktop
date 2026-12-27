@@ -2,7 +2,7 @@ import * as sdk from '@hermes/plugin-sdk'
 import { atom, Button, host, LruCache, randomUuid, useValue } from '@hermes/plugin-sdk'
 import { type ClipboardEvent, type DragEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
-import { type CanonicalDriverStatus, CanonicalGroupCycle, CanonicalGroupNotices, CanonicalGroupTyping, canonicalMemberName, useCanonicalRoomLive, useSameValue } from './canonical-group-activity'
+import { type CanonicalDriverStatus, CanonicalGroupCycle, CanonicalGroupNotices, CanonicalGroupTyping, canonicalMemberName, useCanonicalRoomLive, useSameValue, withoutOfflineWaits } from './canonical-group-activity'
 import { CanonicalGroupAttachments, type CanonicalGroupUploader } from './canonical-group-attachments'
 import { type GroupMethods, offersGroupMethod, offersGroupSafetyMethod, useGroupMethods } from './canonical-group-capabilities'
 import { CanonicalPendingCard, holdCanonicalRoomLive, publishCanonicalRoomLive, useStickToBottom } from './canonical-group-details'
@@ -10,7 +10,7 @@ import { CanonicalGroupHeader } from './canonical-group-header'
 import { type CanonicalGroupEvent, CanonicalGroupHistory } from './canonical-group-history'
 import { useCanonicalGroupLabels } from './canonical-group-labels'
 import { markRoomLead } from './canonical-group-lead'
-import { type AppliedLog, type ReadLogPage, readNewEvents, useLogBackfill } from './canonical-group-log'
+import { keepRoomLog, proveKeptLog, type ReadLogPage, readNewEvents, useAppliedLog, useLogBackfill } from './canonical-group-log'
 import { useCanonicalGroupMemberEditor } from './canonical-group-member-editor'
 import { publishGroupOverview, unpublishGroupOverview } from './canonical-group-overview'
 import { peerRenewalBeforeSend, usePeerRenewal } from './canonical-group-peer-join'
@@ -351,7 +351,7 @@ function CanonicalRoomView({ binding: initialBinding, visible, onBack, onReplace
 
   // The applied log and its authority epoch, read only after its last seq (the cursor): a refresh asks for what
   // is new, not the whole room. A long room's first read brings its newest events; the backfill adds the rest.
-  const applied = useRef<AppliedLog>({ log: [] })
+  const { applied, unproven } = useAppliedLog(roomKey)
   const changeEvents = useRef(false)
 
   // One room read at a time for every caller (poll, push, a mutation's settle, Refresh, settings saved). A call
@@ -400,7 +400,8 @@ function CanonicalRoomView({ binding: initialBinding, visible, onBack, onReplace
   const readPage: ReadLogPage = (since_seq, limit) => canonicalGroupRequest(binding, 'groups.log', { room_id: binding.roomId, since_seq, limit })
 
   const { backfill, error: olderError } = useLogBackfill({
-    alive, applied, describe: readFailure, invalidCursor: labels.invalidLogCursor, onFilled: setEvents, readPage,
+    alive, applied, describe: readFailure, invalidCursor: labels.invalidLogCursor, readPage,
+    onFilled: log => { keepRoomLog(roomKey, applied.current); setEvents(log) },
     onRetry: () => {
       // A read in flight on a replaced log would put it back: its answer is dropped.
       if (applied.current.replaced) {revision.current++}
@@ -410,10 +411,12 @@ function CanonicalRoomView({ binding: initialBinding, visible, onBack, onReplace
 
   const readRoom = async (read: RoomRead) => {
     const version = ++revision.current
-    const snapshot = await canonicalGroupRequest<RoomState>(binding, 'groups.state', { room_id: binding.roomId })
+    const answer = canonicalGroupRequest<RoomState>(binding, 'groups.state', { room_id: binding.roomId })
+    const kept = unproven.current ? proveKeptLog(readPage, applied.current, labels.invalidLogCursor) : undefined
+    const snapshot = await answer
     read.answered = true
     const room = snapshot.room ?? {}
-    const { continues, pages } = await readNewEvents(readPage, applied.current, room, labels.invalidLogCursor)
+    const { continues, pages } = await readNewEvents(readPage, applied.current, room, labels.invalidLogCursor, kept)
 
     if (alive.current && version === revision.current) {
       // Read again after the wait: the backfill may have put older events in front meanwhile.
@@ -423,6 +426,8 @@ function CanonicalRoomView({ binding: initialBinding, visible, onBack, onReplace
 
       // An unchanged log keeps its identity, so the derived history (handoffs, outcomes) is not recomputed.
       applied.current = { epoch: room.authority_epoch, log }
+      unproven.current = false
+      keepRoomLog(roomKey, applied.current)
       changeEvents.current = snapshot.change_events === true
       setState(snapshot)
       if (pollTimer.current) {setFresh(true)}
@@ -777,7 +782,8 @@ function CanonicalRoomView({ binding: initialBinding, visible, onBack, onReplace
   const composerLocked = !restored || busy || !!pending
   const driver = state?.driver_status
   const members = useSameValue(state?.room.members ?? NO_MEMBERS)
-  const { cycle, statuses, working } = useCanonicalRoomLive(events, driver, members, reply?.thread)
+  const live = useMemo(() => withoutOfflineWaits(driver), [driver])
+  const { cycle, statuses, working } = useCanonicalRoomLive(events, live, members, reply?.thread)
   const mentionMembers = members.map(member => ({ name: member.handle, handle: member.handle, display_name: member.display_name }))
   const memberById = new Map(members.map(member => [member.member_id, member]))
 
@@ -920,7 +926,7 @@ function CanonicalRoomView({ binding: initialBinding, visible, onBack, onReplace
         onPaste={event => attachTransfer(event, event.clipboardData)}
         onSubmit={send}
         sendLabel={pending ? labels.retry : labels.send}
-        status={<CanonicalGroupCycle cycle={cycle} driver={driver} labels={labels} members={members} statuses={statuses} />}>
+        status={<CanonicalGroupCycle cycle={cycle} driver={live} labels={labels} members={members} statuses={statuses} />}>
         <GroupMentionInput aria-label={labels.groupMessage} className={ROOM_COMPOSER_INPUT_CLASS} disabled={composerLocked} handleFor={member => member.handle}
           members={mentionMembers} onChange={setDraft} onSubmitDraft={send} placeholder={labels.composerPlaceholder} ref={composerInput} value={draft} />
       </RoomComposer>

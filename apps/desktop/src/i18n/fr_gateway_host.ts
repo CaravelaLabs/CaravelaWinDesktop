@@ -7,6 +7,8 @@ export const frGatewayHost: GatewayHostTranslations = {
   webappHostTitle: 'Hôte Caravela',
   webappHostDesc:
     'La Webapp s’exécute toujours sur l’hôte Caravela qui la sert. Les connexions enregistrées ci-dessous sont la liste de cette machine, partagée avec l’app Caravela Desktop ; les autres passerelles sont atteintes via cet hôte.',
+  useTokenInstead: 'Utiliser plutôt un jeton de session',
+  signInInstead: 'Se connecter plutôt',
   webappOauthPaste: {
     title: 'Terminer la connexion',
     description:

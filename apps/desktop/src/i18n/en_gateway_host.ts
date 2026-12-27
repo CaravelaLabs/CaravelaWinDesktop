@@ -7,6 +7,8 @@ export const enGatewayHost: GatewayHostTranslations = {
   webappHostTitle: 'Caravela host',
   webappHostDesc:
     'The Webapp always runs on the Caravela host that serves it. The saved connections below are this machine\'s list, shared with the Caravela Desktop app; other gateways are reached through this host.',
+  useTokenInstead: 'Use a session token instead',
+  signInInstead: 'Sign in instead',
   webappOauthPaste: {
     title: 'Finish signing in',
     description:

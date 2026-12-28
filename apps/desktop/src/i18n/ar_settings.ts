@@ -18,6 +18,7 @@ export const arSettings = {
     connections: {
       updateAllConfirmTitle: 'تحديث Caravela في كل مكان؟',
       updateAllConfirmDesc: 'يُحدَّث Caravela ويُعاد تشغيله على كل واحد من هذه. تتوقف الأدوار الجارية حتى يعود.',
+      updateSkippedRunningWork: 'لم يُحدَّث بعد: لا يزال هناك عمل قيد التشغيل هنا',
       updateSkippedTargetChanged: 'لم يُحدَّث: يشير الآن إلى عنوان غير الذي أكّدته',
       updateUpToDate: 'محدّث',
       updateAvailableShort: 'يتوفر تحديث',

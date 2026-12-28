@@ -31,7 +31,7 @@ from agent.lsp.deferred import forward_to_agent as forward_lsp_verdicts
 from agent.plugin_live_notes import pop_plugin_notices
 from agent.memory_delta import stage_memory_note, wire_content, without_memory_note
 from agent.skills_index_delta import stage_skills_index_note
-from agent.review_signals import memory_review_due
+from agent.review_signals import load_skill_review_count, memory_review_due
 from agent.stream_diag import turn_trace_mark
 from agent.prompt_refresh import refresh_warm_prompt
 from agent.prompt_cache_lifecycle.tier import maybe_upgrade_cache_tier
@@ -590,14 +590,15 @@ def _fail_closed_on_insufficient_progress(agent, request_tokens: int) -> None:
     to fall through to the provider call: the provider rejected it, the overflow handler forced
     another compression pass, and each pass re-waited its budget while the UI sat blocked (#116472:
     ~356k tokens on a 131k window). Only a ``True`` verdict fails closed — an unknown window or a
-    fitting request keeps the send-as-is behaviour — and a pass skipped by the summary-failure
-    cooldown is a defer, not proof of incompressibility, so it keeps its typed cooldown result.
+    fitting request keeps the send-as-is behaviour — and a pass skipped by the summary-failure cooldown
+    or aborted by a summary call that failed (backend down) proves nothing about the session (#176344).
     """
     from agent.compaction.conversation_compression import compression_blocked_transiently, request_exceeds_model_window
+    from agent.turn_overflow import _pass_proved_nothing
 
     if request_exceeds_model_window(agent, request_tokens) is not True:
         return
-    if compression_blocked_transiently(agent):
+    if compression_blocked_transiently(agent) or _pass_proved_nothing(agent):
         return
     window = agent.context_compressor.context_length
     raise PreflightCompressionTimedOut(
@@ -1655,6 +1656,7 @@ def build_turn_context(
         persist_user_message_uid,
     )
     _hydrate_from_history(agent, conversation_history)
+    load_skill_review_count(agent)
     # Every estimator this turn prices images at the cost learned from this model's real usage.
     bind_image_token_cost(agent)
     # Append the user message now that close persistence is safe.

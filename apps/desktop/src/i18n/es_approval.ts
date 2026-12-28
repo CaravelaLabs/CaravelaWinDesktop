@@ -4,6 +4,8 @@ export const esApproval: Partial<ApprovalCopy> = {
   gatewayDisconnected:
     'Caravela está sin conexión ahora mismo. El comando sigue esperando tu respuesta (hasta que se agote el tiempo de aprobación). Reconéctate y vuelve a enviarla.',
   sendFailed: 'No se pudo enviar tu respuesta',
+  alreadyAnswered: 'Esta solicitud ya se respondió. No se confirmó tu elección.',
+  permanentUnconfirmed: 'Esta solicitud ya se respondió. No se confirmó el acceso permanente.',
   reconnect: 'Reconectar',
   timedOutSystemLine:
     'Se agotó el tiempo de aprobación: el comando no se ejecutó. Pide a Caravela que lo intente de nuevo o sube el límite en Configuración → Seguridad → Tiempo de aprobación.',

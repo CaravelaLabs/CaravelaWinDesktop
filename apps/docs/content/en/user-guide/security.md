@@ -96,7 +96,7 @@ The `/yolo` command is a **toggle** — each use flips the mode on or off:
 
 YOLO mode is available in both CLI and gateway sessions. `/yolo` applies only to the session it was typed in. It is saved with the session, so it survives a restart: a messaging chat keeps it across gateway restarts, and the TUI and the Desktop app keep it when you reopen or resume the session. On a messaging platform, `/new` and `/resume` start the next conversation with approvals back on.
 
-On a messaging platform, turning YOLO **on** takes a gateway admin (`allow_admin_from` / `group_allow_admin_from`, the same check `/approvals` uses; with no admins configured, every allowed user counts as one) and a chat only you are in: a DM or a per-user group session. It is refused in a chat or thread several people share (a shared thread, a group with `group_sessions_per_user: false`, a Slack group DM, an ntfy topic, a webhook route), because every member would inherit the bypass. Turning it **off** has no admin or shared-chat check, but the sender still needs access to `/yolo` itself (an admin, or a user whose `user_allowed_commands` / `group_user_allowed_commands` lists it).
+On a messaging platform, turning YOLO **on** takes a gateway admin (`allow_admin_from` / `group_allow_admin_from`, the same check `/approvals` uses; with no admin list set, every allowed user counts as one) and a chat only you are in: a DM or a per-user group session. It is refused in a chat or thread several people share (a shared thread, a group with `group_sessions_per_user: false`, a Slack group DM, an ntfy topic, a webhook route), because every member would inherit the bypass. Turning it **off** has no admin or shared-chat check, but the sender still needs access to `/yolo` itself (an admin, or a user whose `user_allowed_commands` / `group_user_allowed_commands` lists it).
 
 When YOLO is active, Hermes shows two persistent visual reminders so it's hard to forget that approval prompts are bypassed:
 
@@ -317,6 +317,11 @@ by running `hermes chat -q "merge PR 5"`. The terminal tool stamps each command 
 reads only its own environment, never the processes above it, so a `-q` you type in your own shell
 is always yours. Under a pseudo-terminal such a Hermes-launched `-q` still runs single-query instead
 of opening an interactive session. A command that deliberately strips the stamp is not caught.
+
+`hermes -z` is the scripted one-shot: with nobody to answer a prompt, a run that you or your script starts
+approves flagged commands and `execute_code` scripts without asking (the hardline blocklist and `approvals.deny`
+still apply). A `hermes -z` that a Hermes turn ran follows `single_query_mode` like a `-q`, so by default it
+blocks them. Set `approvals.single_query_mode: approve` if your agent's own one-shot runs need them.
 
 A push to any other branch still runs, so cron jobs and woken turns keep pushing their work branches.
 To let an unattended job do one of these, add its rule key (shown in the refusal, e.g.
@@ -1067,7 +1072,7 @@ SSRF protection is always active for internet-facing use and DNS failures are tr
 
 When a proxy is configured in the environment (`HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY`), a hostname this machine cannot resolve is allowed through and the proxy resolves it, because networks that only reach the internet through a proxy often block direct DNS. Hermes cannot see which address the proxy picks, so the proxy's own rules must keep internal destinations out of reach. Cloud metadata hostnames, private IP addresses written directly in the URL, and names that do resolve locally to a blocked address are still refused.
 
-The same guard covers fetches whose URL comes from a remote party rather than from you: image/video URLs returned by a generation provider, reference-image URLs a model supplies for edits, pet spritesheets and the petdex manifest, and skills-hub index entries. A provider or index that points one of those at a private or metadata address is refused before any connection opens; the operator's own provider `base_url` is not affected — a download fetched directly from your configured `base_url` (the OpenRouter video content endpoint) skips only the private-address class check on that first hop, while the cloud-metadata floor still applies and any redirect it issues is re-validated in full — and an image-generation provider hosted on your LAN needs `security.allow_private_urls: true` (below) for the *result* URLs it returns to be cached locally.
+The same guard covers fetches whose URL comes from a remote party rather than from you: image/video URLs returned by a generation provider, reference-image URLs a model supplies for edits, pet spritesheets and the petdex manifest, skills-hub index entries, and chat attachments that reach the relay gateway as a public URL. A provider or index that points one of those at a private or metadata address is refused before any connection opens; the operator's own provider `base_url` is not affected — a download fetched directly from your configured `base_url` (the OpenRouter video content endpoint) skips only the private-address class check on that first hop, while the cloud-metadata floor still applies and any redirect it issues is re-validated in full — and an image-generation provider hosted on your LAN needs `security.allow_private_urls: true` (below) for the *result* URLs it returns to be cached locally.
 
 #### Intentionally allowing private URLs
 

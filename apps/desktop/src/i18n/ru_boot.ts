@@ -30,7 +30,10 @@ export const ruBoot = {
       backendStopped: 'Бэкенд остановлен',
       desktopBootFailed: 'Не удалось запустить приложение',
       gatewayConnectionLost: 'Соединение с шлюзом потеряно',
+      machineUpdating: machine => `Caravela на ${machine} обновляется`,
+      machineUpdatingDetail: 'Чаты снова откроются, когда обновление закончится. Caravela переподключится сам.',
       gatewaySignInRequired: 'Требуется вход в шлюз',
+      machineSignedOut: machine => `Вы вышли из системы на ${machine}`,
       ipcBridgeUnavailable: 'IPC-мост приложения недоступен.'
     },
     causes: {

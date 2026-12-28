@@ -2450,6 +2450,7 @@ export const frOverrides = {
     },
     providers: {
       connectAccount: 'Connecter un compte',
+      signInCheckFailed: 'Impossible de vérifier cette connexion',
       haveApiKey: 'Vous avez une clé API ?',
       intro:
         "Connectez-vous avec un abonnement — pas de clé API à copier. Caravela lance la connexion navigateur pour vous, directement dans l'application.",
@@ -4161,6 +4162,7 @@ export const frOverrides = {
     switchProfileFailed: profile => `Impossible de passer à ${profile}`,
     willSendTo: profile => `Sera envoyé à ${profile}`,
     placeholderStarting: 'Démarrage de Caravela…',
+    placeholderPreparingPlugins: 'Préparation des plugins après mise à jour (minutes)…',
     placeholderReconnecting: 'Reconnexion à Caravela…',
     placeholderFollowUp: 'Envoyer un suivi',
     useSuggestion: 'Utiliser la suggestion',

@@ -37,9 +37,12 @@ export const esBoot = {
         'Seguimos intentando reconectar. Puedes seguir leyendo y escribiendo borradores. Si continúa, reconecta ahora o revisa los ajustes de conexión.',
       reconnectNow: 'Reconectar ahora',
       connectionSettings: 'Configuración de conexión',
+      machineUpdating: machine => `Caravela en ${machine} se está actualizando`,
+      machineUpdatingDetail: 'Sus chats volverán a abrirse cuando termine la actualización. Caravela se reconecta solo.',
       gatewaySignInRequired: 'Tu Caravela remoto cerró tu sesión',
       gatewaySignInRequiredDetail: 'Vuelve a iniciar sesión para reconectar. Tus chats y ajustes están a salvo.',
       signInAgain: 'Volver a iniciar sesión',
+      machineSignedOut: machine => `Sesión cerrada en ${machine}`,
       ipcBridgeUnavailable: 'Caravela Desktop no pudo comunicarse con su propia capa en segundo plano. Reinicia la app.'
     },
     causes: {

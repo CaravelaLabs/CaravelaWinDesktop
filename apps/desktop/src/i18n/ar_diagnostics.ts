@@ -147,6 +147,8 @@ export const arDiagnostics = {
       scheduleTitleNamed: session => `يريد Caravela جدولة مهمة — ${session}`,
       scheduleEditTitle: 'يريد Caravela تعديل مهمة مجدولة',
       scheduleEditTitleNamed: session => `يريد Caravela تعديل مهمة مجدولة — ${session}`,
+      spendTitle: 'يريد Caravela بدء فيديو مدفوع',
+      spendTitleNamed: session => `يريد Caravela بدء فيديو مدفوع — ${session}`,
       allowAction: 'السماح',
       denyAction: 'رفض',
       inputTitle: 'مطلوب إدخال',

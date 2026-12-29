@@ -472,7 +472,6 @@ async function launchPackaged(
 async function connectLight(page: Page, remote: RemoteBackend): Promise<void> {
   await test.step('Light offers three paths and connects without a local agent', async () => {
     await expect(page.getByText('Sign in with Nous Portal', { exact: true })).toBeVisible()
-    await page.getByRole('button', { name: 'Other ways to use Caravela', expanded: false }).click()
     await expect(page.getByText('Run Caravela on this computer', { exact: true })).toBeVisible()
     await page.getByText('Connect to a self-hosted agent', { exact: true }).click()
     await page.getByLabel('Caravela gateway URL', { exact: true }).fill(remote.url)

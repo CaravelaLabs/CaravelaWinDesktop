@@ -679,7 +679,9 @@ describe('mountFreeEnv', () => {
   const env = {
     APPIMAGE: '/home/x/Caravela.AppImage',
     APPDIR: '/tmp/.mount_HermesAb12',
+    ARGV0: './Caravela.AppImage',
     LD_LIBRARY_PATH: '/tmp/.mount_HermesAb12/usr/lib',
+    OWD: '/home/x',
     PATH: '/tmp/.mount_HermesAb12:/usr/bin'
   }
 
@@ -707,6 +709,7 @@ describe('mountFreeEnv', () => {
     const terminal = {
       APPIMAGE: '/home/x/Term.AppImage',
       APPDIR: '/tmp/.mount_TermCd34',
+      ARGV0: './Term.AppImage',
       PATH: '/tmp/.mount_TermCd34/usr/bin:/usr/bin',
       EDITOR: '/tmp/.mount_TermCd34/usr/bin/nvim'
     }
